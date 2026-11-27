@@ -51,15 +51,26 @@ if osascript -e 'with timeout of 10 seconds' \
     osascript -e 'with timeout of 15 seconds' \
         -e 'tell application "System Events"' -e 'tell process "MacTile"' \
         -e 'click (first menu item of menu 1 of menu bar item 1 of last menu bar whose name starts with "Search Applications")' \
-        -e 'repeat 80 times' \
-        -e 'if exists window "MacTile Search" then return name of window "MacTile Search"' \
+        -e 'repeat 50 times' \
+        -e 'if exists window "MacTile Search" then exit repeat' \
         -e 'delay 0.1' \
         -e 'end repeat' \
-        -e 'error "The MacTile Search window did not open"' \
+        -e 'if not (exists window "MacTile Search") then error "The MacTile Search window did not open"' \
+        -e 'keystroke "TextEdit"' \
+        -e 'repeat 30 times' \
+        -e 'set matchesFound to entire contents of window "MacTile Search"' \
+        -e 'repeat with field in matchesFound' \
+        -e 'try' \
+        -e 'if role of field is "AXTextField" and value of field is "TextEdit" then return "Search accepted keyboard input"' \
+        -e 'end try' \
+        -e 'end repeat' \
+        -e 'delay 0.1' \
+        -e 'end repeat' \
+        -e 'error "The MacTile Search field did not receive the keyboard input"' \
         -e 'end tell' -e 'end tell' -e 'end timeout' > "$evidence/search.txt" 2>&1 || search_result=$?
     screencapture -x "$evidence/search.png" 2> "$evidence/screencapture-search.log" || true
     if (( search_result == 0 )); then
-        echo 'PASS: the status menu opens the native search window.'
+        echo 'PASS: the status menu opens search and the search field accepts keyboard input.'
     else
         cat "$evidence/search.txt" >&2
     fi

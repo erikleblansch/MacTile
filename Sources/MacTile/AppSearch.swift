@@ -8,7 +8,8 @@ final class AppSearch: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, N
     }
 
     private let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 500, height: 340),
-                                styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: false)
+                                styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel],
+                                backing: .buffered, defer: false)
     private let search = NSSearchField()
     private let table = NSTableView()
     private let message = NSTextField(labelWithString: "No applications found")
@@ -22,6 +23,7 @@ final class AppSearch: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, N
         panel.title = "MacTile Search"
         panel.isReleasedWhenClosed = false
         panel.isFloatingPanel = true
+        panel.becomesKeyOnlyIfNeeded = false
         panel.hidesOnDeactivate = false
         panel.isMovableByWindowBackground = true
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
@@ -77,7 +79,6 @@ final class AppSearch: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, N
             panel.setFrameOrigin(NSPoint(x: safe.midX - panel.frame.width / 2,
                                          y: max(safe.minY, safe.maxY - panel.frame.height - 64)))
         }
-        NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(search)
     }
