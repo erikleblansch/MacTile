@@ -98,7 +98,7 @@ final class WindowManager: NSObject {
     @objc private func tick() {
         if let front = NSWorkspace.shared.frontmostApplication, front.activationPolicy == .regular,
            front.processIdentifier != ProcessInfo.processInfo.processIdentifier { lastAppPID = front.processIdentifier }
-        guard enabled, AXIsProcessTrusted(), Date() >= settleUntil else { return }
+        guard timer != nil, enabled, AXIsProcessTrusted(), Date() >= settleUntil else { return }
         if CGEventSource.buttonState(.combinedSessionState, button: .left) {
             mouseWasDown = true
             return

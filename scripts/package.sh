@@ -29,7 +29,7 @@ for architecture in "${architectures[@]}"; do
     binaries+=("$bin/MacTile")
 done
 xcrun lipo -create "${binaries[@]}" -output "$bundle/Contents/MacOS/MacTile"
-xcrun lipo -verify_arch "${architectures[@]}" "$bundle/Contents/MacOS/MacTile"
+xcrun lipo "$bundle/Contents/MacOS/MacTile" -verify_arch "${architectures[@]}"
 codesign --force --sign - "$bundle"
 codesign --verify --strict "$bundle"
 
