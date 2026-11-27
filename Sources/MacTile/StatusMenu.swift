@@ -67,8 +67,8 @@ final class StatusMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         let search = item("Search Applications…", action: #selector(showSearch))
         if shortcut != nil {
-            search.keyEquivalent = " "
-            search.keyEquivalentModifierMask = [.control, .option]
+            search.keyEquivalent = "t"
+            search.keyEquivalentModifierMask = [.control, .shift, .command]
         }
         menu.addItem(search)
         menu.addItem(item("Request a New App Instance From Search", action: #selector(toggleNewInstance),

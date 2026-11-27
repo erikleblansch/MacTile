@@ -32,18 +32,30 @@ grep -q 'ASN:' "$evidence/launch-services.txt"
 kill -0 "$pid"
 echo 'PASS: packaged application is running and registered with Launch Services.'
 
-if osascript -e 'tell application "System Events"' \
-    -e 'set itemsFound to a reference to menu bar items of menu bar 2 of process "MacTile"' \
-    -e 'if (count of itemsFound) is 0 then error "MacTile status item missing"' \
-    -e 'click item 1 of itemsFound' \
-    -e 'get name of menu items of menu 1 of item 1 of itemsFound' \
-    -e 'end tell' > "$evidence/status-menu.txt" 2>&1; then
+if osascript -e 'with timeout of 10 seconds' \
+    -e 'tell application "System Events"' -e 'tell process "MacTile"' \
+    -e 'set statusItem to a reference to menu bar item 1 of menu bar 2' \
+    -e 'click statusItem' \
+    -e 'get name of every menu item of menu 1 of statusItem' \
+    -e 'end tell' -e 'end tell' -e 'end timeout' > "$evidence/status-menu.txt" 2>&1; then
     grep -q 'Automatic Tiling' "$evidence/status-menu.txt"
     grep -q 'Search Applications' "$evidence/status-menu.txt"
     echo 'PASS: the visible status menu contains the tiling and search actions.'
+    screencapture -x "$evidence/status-menu.png" 2> "$evidence/screencapture-menu.log" || true
+    osascript -e 'with timeout of 10 seconds' \
+        -e 'tell application "System Events"' -e 'tell process "MacTile"' \
+        -e 'click (first menu item of menu 1 of menu bar item 1 of menu bar 2 whose name starts with "Search Applications")' \
+        -e 'repeat 30 times' \
+        -e 'if exists window "MacTile Search" then return name of window "MacTile Search"' \
+        -e 'delay 0.1' \
+        -e 'end repeat' \
+        -e 'error "The MacTile Search window did not open"' \
+        -e 'end tell' -e 'end tell' -e 'end timeout' > "$evidence/search.txt" 2>&1
+    echo 'PASS: the status menu opens the native search window.'
 elif grep -Eqi 'not allowed|not authorized|assistive access|10004|1743' "$evidence/status-menu.txt"; then
     echo 'UNVERIFIED: hosted runner denied desktop UI scripting.'
 else
     echo 'UNVERIFIED: hosted runner could not enumerate the status menu. See status-menu.txt.'
 fi
 screencapture -x "$evidence/desktop.png" 2> "$evidence/screencapture.log" || true
+kill -0 "$pid"

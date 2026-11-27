@@ -25,7 +25,7 @@ final class GlobalShortcut {
         }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &handler)
         guard status == noErr else { return nil }
         let id = EventHotKeyID(signature: 0x4D54494C, id: 1)
-        guard RegisterEventHotKey(UInt32(kVK_Space), UInt32(controlKey | optionKey), id, target, 0, &hotKey) == noErr else {
+        guard RegisterEventHotKey(UInt32(kVK_ANSI_T), UInt32(controlKey | shiftKey | cmdKey), id, target, 0, &hotKey) == noErr else {
             return nil
         }
     }
