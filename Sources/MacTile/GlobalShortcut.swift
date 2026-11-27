@@ -15,7 +15,7 @@ final class GlobalShortcut {
             guard let event, let context else { return OSStatus(eventNotHandledErr) }
             var identifier = EventHotKeyID()
             let result = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
-                                           nil, ByteCount(MemoryLayout<EventHotKeyID>.size), nil, &identifier)
+                                           nil, MemoryLayout<EventHotKeyID>.size, nil, &identifier)
             guard result == noErr, identifier.signature == 0x4D54494C, identifier.id == 1 else {
                 return OSStatus(eventNotHandledErr)
             }

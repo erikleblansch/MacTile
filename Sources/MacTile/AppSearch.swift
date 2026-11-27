@@ -31,6 +31,8 @@ final class AppSearch: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, N
         table.headerView = nil
         table.rowHeight = 32
         table.style = .inset
+        table.autoresizingMask = [.width]
+        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         table.dataSource = self
         table.delegate = self
         table.target = self
