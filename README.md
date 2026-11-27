@@ -1,2 +1,47 @@
 # MacTile
-A touch of Hyprland. Right at home in MacOS.
+
+Automatic window tiling for macOS, based on [NexTile](https://github.com/erikleblansch/NexTile). Open an app window and MacTile makes room. Close or minimize it and its neighbors reclaim the space. The controls live in a native status menu in the macOS menu bar.
+
+## Install
+
+MacTile targets **macOS 15 Sequoia, macOS 26 Tahoe, and macOS 27 Golden Gate**. The universal download supports Apple silicon and Intel on the macOS versions offered for that Mac. See [macOS compatibility runs](https://github.com/erikleblansch/MacTile/actions/workflows/macos.yml) for the actual OS versions, test results and packaged launch logs.
+
+1. Download the universal ZIP from [GitHub Releases](https://github.com/erikleblansch/MacTile/releases/latest), extract it, and move `MacTile.app` into Applications.
+2. Open MacTile and click its split-rectangle icon in the menu bar. The app runs as a menu bar utility.
+3. Choose **Grant Accessibility Access…**. In **System Settings → Privacy & Security → Accessibility**, enable MacTile. If it is missing from the list, add it using the `+` button. This permission lets MacTile read and change window geometry.
+
+The download has an ad-hoc signature. If Gatekeeper blocks the first launch, use **Privacy & Security → Open Anyway** for this app after verifying the download. The release includes the ZIP's SHA-256 checksum.
+
+## Use MacTile
+
+| Control | Action |
+| --- | --- |
+| Automatic Tiling | Enable or pause tiling |
+| Window Gaps | Choose 0, 4, 8, 12, 16, 24 or 32 points |
+| Split Direction | Split along the longest side, side by side or top to bottom |
+| Float Focused Window | Exclude the focused window or return it to the layout |
+| Reflow Windows | Rebuild the layouts from currently visible windows |
+| Restore Windows When Tiling Stops | Restore windows that are still in their managed positions when you pause or quit |
+| Search Applications | Open the native search window with **Control–Option–Space** or the menu |
+
+Drag a tiled window's edge and release to resize the adjoining tile. Drop its title bar over another tile on the same display to split the destination. In Search, type an application name, use the arrow keys to select it, then press Return to open it. Escape closes Search. The app-instance option requests a separate instance from macOS, subject to support by the selected app.
+
+Layouts are calculated per display for the currently visible Space. Switch Spaces with the usual macOS shortcuts or Mission Control. MacTile reuses a recent layout when it recognizes its windows after a switch. App windows that reject the requested frame, dialogs, minimized windows and native full-screen windows stay out of tiling. Custom window chrome, Stage Manager and third-party tilers can affect which windows macOS exposes.
+
+MacTile leaves the system menu bar, clock and Mission Control controls intact. Search opens in its own window and indexes local applications. It does not need an account or a network connection.
+
+## Build and verify
+
+On macOS with Xcode and Swift 5.10 or later:
+
+```sh
+swift test
+bash scripts/package.sh --universal
+bash scripts/smoke-app.sh dist/MacTile-0.1.0-universal.zip dist/desktop-evidence
+```
+
+For a manual desktop check, launch the packaged app and grant Accessibility. Open two resizable windows, then check splitting, edge resizing, title-bar drag, minimizing and restoring. Toggle tiling off in the status menu and verify the original frame is restored. Run this with windows on each display and after switching Spaces. Check the search field and the status menu in both appearances. The hosted workflow tests layout geometry and packaged startup. Desktop automation depends on permissions available in the runner session.
+
+## License
+
+GPL-3.0-or-later. The split layout adapts [NexTile's layout by Erik Le Blansch](https://github.com/erikleblansch/NexTile/blob/53cd7009a148ed38af5c812ab1bc1bf134e79fcb/layout.js). See [LICENSE](LICENSE).

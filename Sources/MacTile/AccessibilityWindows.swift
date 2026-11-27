@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import AppKit
+import ApplicationServices
+
+struct AccessibleWindow {
+    let id: CGWindowID
+    let element: AXUIElement
+    let frame: CGRect
+
+    func place(in target: CGRect) -> Bool {
+        guard let current = AccessibilityWindows.frame(of: element) else { return false }
+        if current.isNear(target) { return true }
+        AccessibilityWindows.set(kAXPositionAttribute, value: target.origin, on: element)
+        var size = target.size
+        if let value = AXValueCreate(.cgSize, &size) {
+            AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, value)
+        }
+        if let moved = AccessibilityWindows.frame(of: element), !moved.origin.isNear(target.origin) {
+            AccessibilityWindows.set(kAXPositionAttribute, value: target.origin, on: element)
+        }
+        return AccessibilityWindows.frame(of: element)?.isNear(target) == true
+    }
+}
+
+@MainActor
+enum AccessibilityWindows {
+    private struct VisibleWindow {
+        let id: CGWindowID
+        let pid: pid_t
+        let frame: CGRect
+
+        init?(_ info: [String: Any]) {
+            guard info[kCGWindowLayer as String] as? Int == 0,
+                  let id = info[kCGWindowNumber as String] as? CGWindowID,
+                  let pid = info[kCGWindowOwnerPID as String] as? pid_t,
+                  let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+                  frame.width > 1, frame.height > 1 else { return nil }
+            self.id = id
+            self.pid = pid
+            self.frame = frame
+        }
+    }
+
+    static func visible(previous: [CGWindowID: AccessibleWindow]) -> [AccessibleWindow]? {
+        guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return nil }
+        let groups = Dictionary(grouping: info.compactMap(VisibleWindow.init), by: \.pid)
+        var result: [AccessibleWindow] = []
+        for app in NSWorkspace.shared.runningApplications
+            where app.activationPolicy == .regular && app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            guard var visible = groups[app.processIdentifier], !app.isHidden else { continue }
+            let application = AXUIElementCreateApplication(app.processIdentifier)
+            AXUIElementSetMessagingTimeout(application, 0.10)
+            guard let windows = read(kAXWindowsAttribute, from: application) as? [AXUIElement] else { continue }
+            for window in windows {
+                guard let frame = frame(of: window), visible.contains(where: { $0.frame.isNear(frame, tolerance: 4) }),
+                      read(kAXSubroleAttribute, from: window) as? String == kAXStandardWindowSubrole,
+                      read(kAXMinimizedAttribute, from: window) as? Bool != true,
+                      read("AXFullScreen", from: window) as? Bool != true else { continue }
+                let existing = visible.firstIndex {
+                    guard $0.frame.isNear(frame, tolerance: 4), let old = previous[$0.id] else { return false }
+                    return CFEqual(old.element, window)
+                }
+                let unclaimed = visible.firstIndex { previous[$0.id] == nil && $0.frame.isNear(frame, tolerance: 4) }
+                guard let index = existing ?? unclaimed else { continue }
+                let item = visible.remove(at: index)
+                if existing == nil && !(settable(kAXPositionAttribute, on: window) && settable(kAXSizeAttribute, on: window)) {
+                    continue
+                }
+                result.append(AccessibleWindow(id: item.id, element: window, frame: frame))
+            }
+        }
+        return result.sorted { $0.id < $1.id }
+    }
+
+    static func focusedWindow(pid: pid_t) -> AXUIElement? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.10)
+        guard let value = read(kAXFocusedWindowAttribute, from: app),
+              CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return (value as! AXUIElement)
+    }
+
+    nonisolated static func frame(of element: AXUIElement) -> CGRect? {
+        guard let position = read(kAXPositionAttribute, from: element), CFGetTypeID(position) == AXValueGetTypeID(),
+              let size = read(kAXSizeAttribute, from: element), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+        var point = CGPoint.zero
+        var dimensions = CGSize.zero
+        guard AXValueGetValue(position as! AXValue, .cgPoint, &point),
+              AXValueGetValue(size as! AXValue, .cgSize, &dimensions),
+              point.x.isFinite, point.y.isFinite, dimensions.width.isFinite, dimensions.height.isFinite,
+              dimensions.width > 0, dimensions.height > 0 else { return nil }
+        return CGRect(origin: point, size: dimensions)
+    }
+
+    nonisolated static func set(_ attribute: String, value: CGPoint, on window: AXUIElement) {
+        var point = value
+        if let value = AXValueCreate(.cgPoint, &point) {
+            AXUIElementSetAttributeValue(window, attribute as CFString, value)
+        }
+    }
+
+    nonisolated private static func read(_ attribute: String, from window: AXUIElement) -> CFTypeRef? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, attribute as CFString, &value) == .success else { return nil }
+        return value
+    }
+
+    private static func settable(_ attribute: String, on window: AXUIElement) -> Bool {
+        var settable: DarwinBoolean = false
+        return AXUIElementIsAttributeSettable(window, attribute as CFString, &settable) == .success && settable.boolValue
+    }
+}
+
+extension CGPoint {
+    func isNear(_ other: CGPoint, tolerance: CGFloat = 2) -> Bool {
+        abs(x - other.x) <= tolerance && abs(y - other.y) <= tolerance
+    }
+}
+
+extension CGRect {
+    func isNear(_ other: CGRect, tolerance: CGFloat = 2) -> Bool {
+        origin.isNear(other.origin, tolerance: tolerance)
+            && abs(width - other.width) <= tolerance && abs(height - other.height) <= tolerance
+    }
+}
