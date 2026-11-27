@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Split-tree layout adapted from NexTile by Erik Le Blansch.
+import CoreGraphics
 import Foundation
 
 public typealias TileID = UInt32
