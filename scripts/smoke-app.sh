@@ -34,7 +34,7 @@ echo 'PASS: packaged application is running and registered with Launch Services.
 
 if osascript -e 'with timeout of 10 seconds' \
     -e 'tell application "System Events"' -e 'tell process "MacTile"' \
-    -e 'set statusItem to a reference to menu bar item 1 of menu bar 2' \
+    -e 'set statusItem to a reference to menu bar item 1 of last menu bar' \
     -e 'click statusItem' \
     -e 'get name of every menu item of menu 1 of statusItem' \
     -e 'end tell' -e 'end tell' -e 'end timeout' > "$evidence/status-menu.txt" 2>&1; then
@@ -44,7 +44,7 @@ if osascript -e 'with timeout of 10 seconds' \
     screencapture -x "$evidence/status-menu.png" 2> "$evidence/screencapture-menu.log" || true
     osascript -e 'with timeout of 10 seconds' \
         -e 'tell application "System Events"' -e 'tell process "MacTile"' \
-        -e 'click (first menu item of menu 1 of menu bar item 1 of menu bar 2 whose name starts with "Search Applications")' \
+        -e 'click (first menu item of menu 1 of menu bar item 1 of last menu bar whose name starts with "Search Applications")' \
         -e 'repeat 30 times' \
         -e 'if exists window "MacTile Search" then return name of window "MacTile Search"' \
         -e 'delay 0.1' \
