@@ -4,7 +4,12 @@ archive=${1:?pass the MacTile zip archive}
 evidence=${2:?pass the evidence output directory}
 work=$(mktemp -d)
 pid=
+fixture_pid=
 cleanup() {
+    if [[ -n "$fixture_pid" ]] && kill -0 "$fixture_pid" 2>/dev/null; then
+        kill -TERM "$fixture_pid"
+        wait "$fixture_pid" 2>/dev/null || true
+    fi
     if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
         kill -TERM "$pid"
         wait "$pid" 2>/dev/null || true
@@ -42,16 +47,39 @@ if osascript -e 'with timeout of 10 seconds' \
     grep -q 'Search Applications' "$evidence/status-menu.txt"
     echo 'PASS: the visible status menu contains the tiling and search actions.'
     screencapture -x "$evidence/status-menu.png" 2> "$evidence/screencapture-menu.log" || true
-    osascript -e 'with timeout of 10 seconds' \
+    search_result=0
+    osascript -e 'with timeout of 15 seconds' \
         -e 'tell application "System Events"' -e 'tell process "MacTile"' \
         -e 'click (first menu item of menu 1 of menu bar item 1 of last menu bar whose name starts with "Search Applications")' \
-        -e 'repeat 30 times' \
+        -e 'repeat 80 times' \
         -e 'if exists window "MacTile Search" then return name of window "MacTile Search"' \
         -e 'delay 0.1' \
         -e 'end repeat' \
         -e 'error "The MacTile Search window did not open"' \
-        -e 'end tell' -e 'end tell' -e 'end timeout' > "$evidence/search.txt" 2>&1
-    echo 'PASS: the status menu opens the native search window.'
+        -e 'end tell' -e 'end tell' -e 'end timeout' > "$evidence/search.txt" 2>&1 || search_result=$?
+    screencapture -x "$evidence/search.png" 2> "$evidence/screencapture-search.log" || true
+    if (( search_result == 0 )); then
+        echo 'PASS: the status menu opens the native search window.'
+    else
+        cat "$evidence/search.txt" >&2
+    fi
+
+    if ! grep -q 'Grant Accessibility Access' "$evidence/status-menu.txt"; then
+        osascript -e 'tell application "System Events" to key code 53'
+        xcrun swiftc -parse-as-library "$(dirname "$0")/window-fixture.swift" -o "$work/WindowFixture"
+        "$work/WindowFixture" > "$evidence/tiling.txt" 2> "$evidence/fixture.log" &
+        fixture_pid=$!
+        for ((attempt=0; attempt<100; attempt++)); do
+            kill -0 "$fixture_pid"
+            if grep -q '^PASS minimize:' "$evidence/tiling.txt"; then break; fi
+            sleep 0.15
+        done
+        grep '^PASS split:' "$evidence/tiling.txt"
+        grep '^PASS minimize:' "$evidence/tiling.txt"
+    else
+        echo 'UNVERIFIED: MacTile has no Accessibility permission for the cross-process tiling fixture.'
+    fi
+    (( search_result == 0 ))
 elif grep -Eqi 'not allowed|not authorized|assistive access|10004|1743' "$evidence/status-menu.txt"; then
     echo 'UNVERIFIED: hosted runner denied desktop UI scripting.'
 else

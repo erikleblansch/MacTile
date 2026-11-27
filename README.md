@@ -32,7 +32,7 @@ MacTile leaves the system menu bar, clock and Mission Control controls intact. S
 
 ## Build and verify
 
-On macOS with Xcode and Swift 5.10 or later:
+On macOS with Xcode and Swift 5.10 or later. Run the desktop smoke test in a test session because it opens and tiles fixture windows:
 
 ```sh
 swift test

@@ -21,7 +21,8 @@ final class AppSearch: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, N
         super.init()
         panel.title = "MacTile Search"
         panel.isReleasedWhenClosed = false
-        panel.hidesOnDeactivate = true
+        panel.isFloatingPanel = true
+        panel.hidesOnDeactivate = false
         panel.isMovableByWindowBackground = true
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         search.placeholderString = "Search applications"

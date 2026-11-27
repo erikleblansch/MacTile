@@ -137,7 +137,10 @@ final class StatusMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func quit() { NSApp.terminate(nil) }
 
     @objc private func showSearch() {
-        if launcher == nil { launcher = AppSearch() }
-        launcher?.toggle(newInstance: preferences.bool(forKey: "newInstance"))
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if self.launcher == nil { self.launcher = AppSearch() }
+            self.launcher?.toggle(newInstance: self.preferences.bool(forKey: "newInstance"))
+        }
     }
 }
