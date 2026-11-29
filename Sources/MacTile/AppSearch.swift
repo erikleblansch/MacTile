@@ -2,7 +2,7 @@ import AppKit
 
 @MainActor
 final class AppSearch: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
-    private struct Result {
+    private struct Result: Sendable {
         let url: URL
         let name: String
     }
@@ -16,6 +16,7 @@ final class AppSearch: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, N
     private let scroll = NSScrollView()
     private var catalog: [Result] = []
     private var matches: [Result] = []
+    private var catalogLoading = false
     private var newInstance = false
 
     override init() {
@@ -70,7 +71,7 @@ final class AppSearch: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, N
             return
         }
         self.newInstance = newInstance
-        catalog = applications()
+        refreshCatalog()
         search.stringValue = ""
         updateMatches()
         let pointer = NSEvent.mouseLocation
@@ -138,15 +139,27 @@ final class AppSearch: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, N
         let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         matches = query.isEmpty ? catalog : catalog.filter { $0.name.localizedStandardContains(query) }
         table.reloadData()
+        message.stringValue = catalogLoading ? "Loading applications…" : "No applications found"
         message.isHidden = !matches.isEmpty
         select(0)
     }
 
-    private func applications() -> [Result] {
+    private func refreshCatalog() {
+        guard !catalogLoading else { return }
+        catalogLoading = true
+        let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.bundleURL)
+        Task {
+            catalog = await Task.detached(priority: .userInitiated) { Self.applications(including: running) }.value
+            catalogLoading = false
+            updateMatches()
+        }
+    }
+
+    nonisolated private static func applications(including running: [URL]) -> [Result] {
         let manager = FileManager.default
         let folders = [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/System/Applications"),
                        manager.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true)]
-        var urls = Set(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.bundleURL))
+        var urls = Set(running)
         for folder in folders {
             guard let entries = manager.enumerator(at: folder, includingPropertiesForKeys: nil,
                                                     options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
