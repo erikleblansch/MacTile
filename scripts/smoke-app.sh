@@ -6,6 +6,13 @@ work=$(mktemp -d)
 pid=
 fixture_pid=
 cleanup() {
+    local terminal_pid
+    if [[ "${MAC_TILE_TEST_TERMINAL:-false}" == true && -f "$evidence/tiling.txt" ]]; then
+        terminal_pid=$(sed -n 's/^Terminal PID: \([0-9][0-9]*\)$/\1/p' "$evidence/tiling.txt")
+        if [[ -n "$terminal_pid" ]] && ps -p "$terminal_pid" -o comm= | grep -q '/Terminal$'; then
+            kill -TERM "$terminal_pid" 2>/dev/null || true
+        fi
+    fi
     if [[ -n "$fixture_pid" ]] && kill -0 "$fixture_pid" 2>/dev/null; then
         kill -TERM "$fixture_pid"
         wait "$fixture_pid" 2>/dev/null || true
@@ -73,6 +80,7 @@ if osascript -e 'with timeout of 10 seconds' \
         echo 'PASS: the status menu opens search and the search field accepts keyboard input.'
     else
         cat "$evidence/search.txt" >&2
+        sample "$pid" 2 10 -file "$evidence/search-sample.txt" >/dev/null 2>&1 || true
     fi
 
     if ! grep -q 'Grant Accessibility Access' "$evidence/status-menu.txt"; then
@@ -80,9 +88,13 @@ if osascript -e 'with timeout of 10 seconds' \
         xcrun swiftc -parse-as-library "$(dirname "$0")/window-fixture.swift" -o "$work/WindowFixture"
         "$work/WindowFixture" > "$evidence/tiling.txt" 2> "$evidence/fixture.log" &
         fixture_pid=$!
+        last_check='^PASS minimize:'
+        if [[ "${MAC_TILE_TEST_TERMINAL:-false}" == true ]]; then
+            last_check='^PASS terminal:'
+        fi
         for ((attempt=0; attempt<100; attempt++)); do
             kill -0 "$fixture_pid"
-            if grep -q '^PASS minimize:' "$evidence/tiling.txt"; then break; fi
+            if grep -q "$last_check" "$evidence/tiling.txt"; then break; fi
             sleep 0.15
         done
         grep '^PASS split:' "$evidence/tiling.txt"
@@ -97,4 +109,7 @@ else
     echo 'UNVERIFIED: hosted runner could not enumerate the status menu. See status-menu.txt.'
 fi
 screencapture -x "$evidence/desktop.png" 2> "$evidence/screencapture.log" || true
+if [[ "${MAC_TILE_TEST_TERMINAL:-false}" == true ]]; then
+    grep '^PASS terminal:' "$evidence/tiling.txt"
+fi
 kill -0 "$pid"

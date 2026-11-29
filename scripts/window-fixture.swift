@@ -4,6 +4,9 @@ import AppKit
 final class Fixture: NSObject, NSApplicationDelegate {
     private var windows: [NSWindow] = []
     private var observedSplit = false
+    private var observedMinimize = false
+    private var terminalPID: pid_t?
+    private var terminalTileTicks = 0
     private var timer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -30,10 +33,17 @@ final class Fixture: NSObject, NSApplicationDelegate {
         let first = windows[0].frame
         let second = windows[1].frame
         if observedSplit {
-            let remaining = windows.first { !$0.isMiniaturized }
-            if let remaining, remaining.frame.equalWithinRounding(to: area) {
+            guard let remaining = windows.first(where: { !$0.isMiniaturized }) else { return }
+            if observedMinimize {
+                observeTerminal(beside: remaining.frame, in: area)
+            } else if remaining.frame.equalWithinRounding(to: area) {
+                observedMinimize = true
                 report("PASS minimize: \(remaining.frame) covers \(area)")
-                timer?.invalidate()
+                if ProcessInfo.processInfo.environment["MAC_TILE_TEST_TERMINAL"] == "true" {
+                    launchTerminal()
+                } else {
+                    timer?.invalidate()
+                }
             }
             return
         }
@@ -48,6 +58,54 @@ final class Fixture: NSObject, NSApplicationDelegate {
         report("PASS split: \(first) and \(second) share \(area)")
         observedSplit = true
         windows[1].miniaturize(nil)
+    }
+
+    private func launchTerminal() {
+        let workspace = NSWorkspace.shared
+        guard let url = workspace.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else {
+            report("FAIL: Apple Terminal is unavailable")
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        workspace.openApplication(at: url, configuration: configuration) { [weak self] application, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let application {
+                    self.terminalPID = application.processIdentifier
+                    self.report("Terminal PID: \(application.processIdentifier)")
+                } else {
+                    self.report("FAIL: could not launch Terminal: \(String(describing: error))")
+                }
+            }
+        }
+    }
+
+    private func observeTerminal(beside sibling: CGRect, in area: CGRect) {
+        guard let terminalPID, let primary = NSScreen.screens.first,
+              let metadata = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]],
+              let window = metadata.first(where: {
+                  $0[kCGWindowOwnerPID as String] as? pid_t == terminalPID && $0[kCGWindowLayer as String] as? Int == 0
+              }),
+              let bounds = window[kCGWindowBounds as String] as? [String: Any],
+              let measured = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return }
+        let width = floor((area.width - 8) / 2)
+        let firstTile = CGRect(x: area.minX, y: area.minY, width: width, height: area.height)
+        let tile = CGRect(x: firstTile.maxX + 8, y: primary.frame.maxY - area.maxY,
+                          width: area.width - width - 8, height: area.height)
+        guard sibling.equalWithinRounding(to: firstTile),
+              abs(measured.minX - tile.minX) <= 2, abs(measured.minY - tile.minY) <= 2,
+              (tile.width - 24...tile.width + 2).contains(measured.width),
+              (tile.height - 24...tile.height + 2).contains(measured.height) else {
+            terminalTileTicks = 0
+            return
+        }
+        terminalTileTicks += 1
+        if terminalTileTicks == 3 {
+            report("PASS terminal: \(measured) fits \(tile) beside \(sibling)")
+            timer?.invalidate()
+        }
     }
 
     private func report(_ value: String) { FileHandle.standardOutput.write(Data((value + "\n").utf8)) }

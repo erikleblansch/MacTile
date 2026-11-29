@@ -65,6 +65,8 @@ jobs:
           name: MacTile-universal
           path: dist
       - name: Launch packaged app
+        env:
+          MAC_TILE_TEST_TERMINAL: ${{ matrix.version == '27' }}
         run: |
           (cd dist && shasum -a 256 -c MacTile-*-universal.zip.sha256)
           bash scripts/smoke-app.sh dist/MacTile-*-universal.zip dist/desktop-evidence
