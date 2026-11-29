@@ -157,10 +157,14 @@ public struct Layout {
         let sorted = ids.sorted { weight(tiles[$0]) > weight(tiles[$1]) }
         for target in sorted {
             guard let frame = tiles[target] else { continue }
-            let axis = direction.axis(in: frame)
-            let replacement = Node.split(axis, 0.5, .tile(target), .tile(id))
-            let candidate = root.replacing(target, with: replacement)
-            if fits(candidate, in: area, gap: gap) {
+            let preferred = direction.axis(in: frame)
+            let axes = direction == .automatic
+                ? [preferred, preferred == .horizontal ? .vertical : .horizontal]
+                : [preferred]
+            for axis in axes {
+                let replacement = Node.split(axis, 0.5, .tile(target), .tile(id))
+                let candidate = root.replacing(target, with: replacement)
+                guard fits(candidate, in: area, gap: gap) else { continue }
                 self.root = candidate
                 return true
             }

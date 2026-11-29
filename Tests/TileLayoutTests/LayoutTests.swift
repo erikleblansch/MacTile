@@ -84,6 +84,20 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(layout.frames(in: small, gap: 8), [1: small])
     }
 
+    func testAutomaticSplitUsesOtherAxisWhenLongestSideIsTooShort() {
+        let small = CGRect(x: 0, y: 0, width: 205, height: 180)
+        var layout = Layout()
+        XCTAssertTrue(layout.insert(1, in: small, gap: 8, direction: .automatic))
+        XCTAssertFalse(layout.insert(2, in: small, gap: 8, direction: .sideBySide))
+
+        XCTAssertTrue(layout.insert(2, in: small, gap: 8, direction: .automatic))
+
+        XCTAssertEqual(layout.frames(in: small, gap: 8), [
+            1: CGRect(x: 0, y: 0, width: 205, height: 86),
+            2: CGRect(x: 0, y: 94, width: 205, height: 86),
+        ])
+    }
+
     private func pair() -> Layout {
         var layout = Layout()
         XCTAssertTrue(layout.insert(1, in: area, gap: 8, direction: .automatic))
