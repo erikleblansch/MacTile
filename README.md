@@ -26,7 +26,7 @@ The download has an ad-hoc signature. If Gatekeeper blocks the first launch, use
 
 Drag a tiled window's edge and release to resize the adjoining tile. Drop its title bar over another tile on the same display to split the destination. In Search, type an application name, use the arrow keys to select it, then press Return to open it. Escape closes Search. The app-instance option requests a separate instance from macOS, subject to support by the selected app.
 
-Layouts are calculated per display for the currently visible Space. Switch Spaces with the usual macOS shortcuts or Mission Control. MacTile reuses a recent layout when it recognizes its windows after a switch. App windows that reject the requested frame, dialogs, minimized windows and native full-screen windows stay out of tiling. Custom window chrome, Stage Manager and third-party tilers can affect which windows macOS exposes.
+Layouts are calculated per display for the currently visible Space. Switch Spaces with the usual macOS shortcuts or Mission Control. MacTile reuses a recent layout when it recognizes its windows after a switch. Small sizing adjustments such as Terminal's character grid are supported. Windows that cannot fit their tile, dialogs, minimized windows and native full-screen windows stay out of tiling. Custom window chrome, Stage Manager and third-party tilers can affect which windows macOS exposes.
 
 MacTile leaves the system menu bar, clock and Mission Control controls intact. Search opens in its own window and indexes local applications. It does not need an account or a network connection.
 
@@ -37,7 +37,7 @@ On macOS with Xcode and Swift 5.10 or later. Run the desktop smoke test in a tes
 ```sh
 swift test
 bash scripts/package.sh --universal
-bash scripts/smoke-app.sh dist/MacTile-0.1.0-universal.zip dist/desktop-evidence
+bash scripts/smoke-app.sh dist/MacTile-0.1.1-universal.zip dist/desktop-evidence
 ```
 
 For a manual desktop check, launch the packaged app and grant Accessibility. Open two resizable windows, then check splitting, edge resizing, title-bar drag, minimizing and restoring. Toggle tiling off in the status menu and verify the original frame is restored. Run this with windows on each display and after switching Spaces. Check the search field and the status menu in both appearances. The hosted workflow tests layout geometry and packaged startup. Desktop automation depends on permissions available in the runner session.
