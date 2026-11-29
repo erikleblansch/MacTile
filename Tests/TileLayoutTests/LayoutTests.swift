@@ -46,6 +46,23 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(layout.frames(in: area, gap: 8)[2], CGRect(x: 880, y: 0, width: 120, height: 600))
     }
 
+    func testLargerGapRespectsTileMinimumWithoutChangingSplitRatio() {
+        let display = CGRect(x: 0, y: 0, width: 340, height: 600)
+        let narrowGap = Layout.inset(display, gap: 8)
+        var layout = Layout()
+        XCTAssertTrue(layout.insert(1, in: narrowGap, gap: 8, direction: .sideBySide))
+        XCTAssertTrue(layout.insert(2, in: narrowGap, gap: 8, direction: .sideBySide))
+        XCTAssertTrue(layout.resize(1, to: CGRect(x: 8, y: 8, width: 120, height: 584), in: narrowGap, gap: 8))
+        let resized = layout.frames(in: narrowGap, gap: 8)
+
+        let wideGap = Layout.inset(display, gap: 32)
+        XCTAssertEqual(layout.frames(in: wideGap, gap: 32), [
+            1: CGRect(x: 32, y: 32, width: 120, height: 536),
+            2: CGRect(x: 184, y: 32, width: 124, height: 536),
+        ])
+        XCTAssertEqual(layout.frames(in: narrowGap, gap: 8), resized)
+    }
+
     func testDragInsertsWindowOnChosenSideOfDestination() {
         var layout = pair()
 

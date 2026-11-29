@@ -55,19 +55,23 @@ private indirect enum Node {
         }
     }
 
-    func divide(_ area: CGRect, axis: Axis, ratio: CGFloat, gap: CGFloat) -> (CGRect, CGRect) {
+    func divide(_ area: CGRect, axis: Axis, ratio: CGFloat, gap: CGFloat,
+                first: Node, second: Node) -> (CGRect, CGRect) {
         let available = axis.length(area.size) - gap
-        let first = floor(available * ratio + 0.0000001)
+        let preferred = floor(available * ratio + 0.0000001)
+        let lower = axis.length(first.minimum(gap: gap))
+        let upper = available - axis.length(second.minimum(gap: gap))
+        let length = lower <= upper ? min(upper, max(lower, preferred)) : preferred
         let start = axis.start(area)
-        return (axis.span(area, start: start, length: first),
-                axis.span(area, start: start + first + gap, length: available - first))
+        return (axis.span(area, start: start, length: length),
+                axis.span(area, start: start + length + gap, length: available - length))
     }
 
     func frames(in area: CGRect, gap: CGFloat) -> [TileID: CGRect] {
         switch self {
         case let .tile(id): return [id: area]
         case let .split(axis, ratio, first, second):
-            let (a, b) = divide(area, axis: axis, ratio: ratio, gap: gap)
+            let (a, b) = divide(area, axis: axis, ratio: ratio, gap: gap, first: first, second: second)
             return first.frames(in: a, gap: gap).merging(second.frames(in: b, gap: gap)) { old, _ in old }
         }
     }
@@ -93,7 +97,7 @@ private indirect enum Node {
 
     func resizing(_ change: EdgeChange, in area: CGRect, gap: CGFloat) -> Node? {
         guard case let .split(axis, ratio, first, second) = self else { return nil }
-        let (a, b) = divide(area, axis: axis, ratio: ratio, gap: gap)
+        let (a, b) = divide(area, axis: axis, ratio: ratio, gap: gap, first: first, second: second)
         let isFirst = first.ids.contains(change.id)
         if isFirst, let resized = first.resizing(change, in: a, gap: gap) {
             return .split(axis, ratio, resized, second)
@@ -135,6 +139,11 @@ public struct Layout {
     public func frames(in area: CGRect, gap: CGFloat) -> [TileID: CGRect] {
         guard area.width > 0, area.height > 0 else { return [:] }
         return root?.frames(in: area, gap: gap) ?? [:]
+    }
+
+    public func canFit(in area: CGRect, gap: CGFloat) -> Bool {
+        guard let root else { return true }
+        return fits(root, in: area, gap: gap)
     }
 
     public mutating func insert(_ id: TileID, in area: CGRect, gap: CGFloat, direction: SplitDirection) -> Bool {
@@ -195,7 +204,8 @@ public struct Layout {
     }
 
     private func fits(_ node: Node, in area: CGRect, gap: CGFloat) -> Bool {
-        node.frames(in: area, gap: gap).values.allSatisfy { $0.width >= 120 && $0.height >= 80 }
+        let minimum = node.minimum(gap: gap)
+        return area.width >= minimum.width && area.height >= minimum.height
     }
 
     private func weight(_ frame: CGRect?) -> CGFloat {

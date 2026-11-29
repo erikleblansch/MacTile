@@ -12,7 +12,13 @@ final class WindowManager: NSObject {
         }
     }
     var restore = true
-    var gap: CGFloat = 8 { didSet { if oldValue != gap { reflow() } } }
+    var gap: CGFloat = 8 {
+        didSet {
+            guard oldValue != gap else { return }
+            blockedFrames.removeAll()
+            mouseWasDown = false
+        }
+    }
     var direction = SplitDirection.automatic { didSet { if oldValue != direction { reflow() } } }
 
     private struct Display {
@@ -135,10 +141,11 @@ final class WindowManager: NSObject {
         let ids = Set(candidates.map(\.id))
         var layout = layouts[display.id] ?? takeSavedLayout(display.id, matching: ids) ?? Layout()
         for id in layout.ids where !ids.contains(id) { layout.remove(id) }
+        if !layout.canFit(in: area, gap: gap) { layout = Layout() }
         let planned = layout.frames(in: area, gap: gap)
         for window in candidates {
             if let old = planned[window.id] {
-                if old.isNear(window.frame) { continue }
+                if old.isNear(window.frame) || originals[window.id]?.lastPlaced.isNear(window.frame) == true { continue }
                 if window.frame.isNear(display.visible) && !old.isNear(display.visible) {
                     floating[window.id] = window
                     originals.removeValue(forKey: window.id)
@@ -157,12 +164,13 @@ final class WindowManager: NSObject {
             let frames = layout.frames(in: area, gap: gap)
             var failed = false
             for window in candidates {
-                guard let frame = frames[window.id], !frame.isNear(window.frame) || originals[window.id] != nil else { continue }
-                let original = originals[window.id] ?? Original(window: window, lastPlaced: window.frame)
-                if window.place(in: frame) {
-                    originals[window.id] = Original(window: original.window, lastPlaced: frame)
+                guard let frame = frames[window.id] else { continue }
+                let snapshot = originals[window.id]
+                let original = snapshot?.window ?? window
+                if (snapshot == nil && frame.isNear(window.frame)) || window.place(in: frame) {
+                    originals[window.id] = Original(window: original, lastPlaced: frame)
                 } else {
-                    _ = window.place(in: original.window.frame)
+                    _ = window.place(in: original.frame)
                     originals.removeValue(forKey: window.id)
                     blockedFrames[window.id] = frame
                     layout.remove(window.id)
