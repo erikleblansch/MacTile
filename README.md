@@ -22,7 +22,7 @@ The download has an ad-hoc signature. If Gatekeeper blocks the first launch, use
 | Float Focused Window | Exclude the focused window or return it to the layout |
 | Reflow Windows | Rebuild the layouts from currently visible windows |
 | Restore Windows When Tiling Stops | Restore windows that are still in their managed positions when you pause or quit |
-| Search Applications | Open the native search window with **Control–Shift–Command–T** or the menu |
+| Search Applications | Open the native search window from the MacTile menu |
 
 Drag a tiled window's edge and release to resize the adjoining tile. Drop its title bar over another tile on the same display to split the destination. In Search, type an application name, use the arrow keys to select it, then press Return to open it. Escape closes Search. The app-instance option requests a separate instance from macOS, subject to support by the selected app.
 

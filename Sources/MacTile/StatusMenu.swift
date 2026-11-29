@@ -9,7 +9,6 @@ final class StatusMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let menu = NSMenu()
     private var statusItem: NSStatusItem?
     private var launcher: AppSearch?
-    private var shortcut: GlobalShortcut?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         preferences.register(defaults: ["enabled": true, "restore": true, "gap": 8,
@@ -29,12 +28,10 @@ final class StatusMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         item.menu = menu
         statusItem = item
-        shortcut = GlobalShortcut { [weak self] in self?.showSearch() }
         manager.start()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        shortcut = nil
         manager.stop()
     }
 
@@ -65,12 +62,7 @@ final class StatusMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(item("Reflow Windows", action: #selector(reflow), enabled: manager.enabled && trusted))
         menu.addItem(item("Restore Windows When Tiling Stops", action: #selector(toggleRestore), checked: manager.restore))
         menu.addItem(.separator())
-        let search = item("Search Applications…", action: #selector(showSearch))
-        if shortcut != nil {
-            search.keyEquivalent = "t"
-            search.keyEquivalentModifierMask = [.control, .shift, .command]
-        }
-        menu.addItem(search)
+        menu.addItem(item("Search Applications…", action: #selector(showSearch)))
         menu.addItem(item("Request a New App Instance From Search", action: #selector(toggleNewInstance),
                           checked: preferences.bool(forKey: "newInstance")))
         menu.addItem(.separator())
