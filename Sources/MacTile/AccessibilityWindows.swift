@@ -7,18 +7,56 @@ struct AccessibleWindow {
     let element: AXUIElement
     let frame: CGRect
 
-    func place(in target: CGRect) -> Bool {
-        guard let current = AccessibilityWindows.frame(of: element) else { return false }
-        if current.isNear(target) { return true }
-        AccessibilityWindows.set(kAXPositionAttribute, value: target.origin, on: element)
-        var size = target.size
+    func place(in target: CGRect, from observed: CGRect? = nil, fittingTile: Bool = false) -> CGRect? {
+        guard let current = observed ?? AccessibilityWindows.frame(of: element) else { return nil }
+        return Self.place(in: target, from: current, fittingTile: fittingTile,
+                          readFrame: { AccessibilityWindows.frame(of: element) },
+                          setPosition: setPosition, setSize: setSize)
+    }
+
+    static func place(in target: CGRect, from current: CGRect, fittingTile: Bool, readFrame: () -> CGRect?,
+                      setPosition: (CGPoint) -> Void, setSize: (CGSize) -> Void) -> CGRect? {
+        if current.isNear(target) { return current }
+
+        func frame(at origin: CGPoint) -> CGRect? {
+            guard let current = readFrame() else { return nil }
+            if current.origin.isNear(origin) { return current }
+            setPosition(origin)
+            return readFrame()
+        }
+
+        if !current.origin.isNear(target.origin) { setPosition(target.origin) }
+        if !current.size.isNear(target.size) { setSize(target.size) }
+        guard var placed = frame(at: target.origin) else { return nil }
+        if placed.isNear(target) { return placed }
+
+        let snapTolerance: CGFloat = 24
+        guard fittingTile, placed.origin.isNear(target.origin),
+              placed.size.isNear(target.size, tolerance: snapTolerance) else { return nil }
+        if placed.width > target.width || placed.height > target.height {
+            let smaller = CGSize(width: placed.width > target.width ? target.width - snapTolerance / 2 : target.width,
+                                 height: placed.height > target.height ? target.height - snapTolerance / 2 : target.height)
+            setSize(smaller)
+            guard let adjusted = frame(at: target.origin) else { return nil }
+            placed = adjusted
+        }
+        guard placed.origin.isNear(target.origin), placed.size.isNear(target.size, tolerance: snapTolerance),
+              placed.maxX <= target.maxX, placed.maxY <= target.maxY else { return nil }
+        return placed
+    }
+
+    private func setPosition(_ origin: CGPoint) {
+        var point = origin
+        if let value = AXValueCreate(.cgPoint, &point) {
+            AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value)
+        }
+    }
+
+    private func setSize(_ target: CGSize) {
+        var size = target
         if let value = AXValueCreate(.cgSize, &size) {
             AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, value)
         }
-        if let moved = AccessibilityWindows.frame(of: element), !moved.origin.isNear(target.origin) {
-            AccessibilityWindows.set(kAXPositionAttribute, value: target.origin, on: element)
-        }
-        return AccessibilityWindows.frame(of: element)?.isNear(target) == true
     }
 }
 
@@ -94,13 +132,6 @@ enum AccessibilityWindows {
         return CGRect(origin: point, size: dimensions)
     }
 
-    nonisolated static func set(_ attribute: String, value: CGPoint, on window: AXUIElement) {
-        var point = value
-        if let value = AXValueCreate(.cgPoint, &point) {
-            AXUIElementSetAttributeValue(window, attribute as CFString, value)
-        }
-    }
-
     nonisolated private static func read(_ attribute: String, from window: AXUIElement) -> CFTypeRef? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(window, attribute as CFString, &value) == .success else { return nil }
@@ -119,9 +150,15 @@ extension CGPoint {
     }
 }
 
+extension CGSize {
+    func isNear(_ other: CGSize, tolerance: CGFloat = 2) -> Bool {
+        abs(width - other.width) <= tolerance && abs(height - other.height) <= tolerance
+    }
+}
+
 extension CGRect {
     func isNear(_ other: CGRect, tolerance: CGFloat = 2) -> Bool {
         origin.isNear(other.origin, tolerance: tolerance)
-            && abs(width - other.width) <= tolerance && abs(height - other.height) <= tolerance
+            && size.isNear(other.size, tolerance: tolerance)
     }
 }

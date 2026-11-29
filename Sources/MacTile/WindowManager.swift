@@ -29,7 +29,8 @@ final class WindowManager: NSObject {
 
     private struct Original {
         let window: AccessibleWindow
-        var lastPlaced: CGRect
+        let target: CGRect
+        let lastPlaced: CGRect
     }
 
     private var layouts: [CGDirectDisplayID: Layout] = [:]
@@ -145,30 +146,41 @@ final class WindowManager: NSObject {
         let planned = layout.frames(in: area, gap: gap)
         for window in candidates {
             if let old = planned[window.id] {
-                if old.isNear(window.frame) || originals[window.id]?.lastPlaced.isNear(window.frame) == true { continue }
+                let lastPlaced = originals[window.id]?.lastPlaced ?? old
+                if old.isNear(window.frame) || lastPlaced.isNear(window.frame) { continue }
                 if window.frame.isNear(display.visible) && !old.isNear(display.visible) {
                     floating[window.id] = window
                     originals.removeValue(forKey: window.id)
                     layout.remove(window.id)
                 } else if let drop {
-                    let sameSize = abs(old.width - window.frame.width) <= 2 && abs(old.height - window.frame.height) <= 2
-                    if sameSize { _ = layout.move(window.id, near: drop, in: area, gap: gap) }
-                    else { _ = layout.resize(window.id, to: window.frame, in: area, gap: gap) }
+                    if lastPlaced.size.isNear(window.frame.size) {
+                        _ = layout.move(window.id, near: drop, in: area, gap: gap)
+                    } else {
+                        let resized = CGRect(x: old.minX + (window.frame.minX - lastPlaced.minX),
+                                             y: old.minY + (window.frame.minY - lastPlaced.minY),
+                                             width: old.width + (window.frame.width - lastPlaced.width),
+                                             height: old.height + (window.frame.height - lastPlaced.height))
+                        _ = layout.resize(window.id, to: resized, in: area, gap: gap)
+                    }
                 }
             } else if blockedFrames[window.id] == nil {
                 _ = layout.insert(window.id, in: area, gap: gap, direction: direction)
             }
         }
 
+        var observed = Dictionary(uniqueKeysWithValues: candidates.map { ($0.id, $0.frame) })
         for _ in candidates {
             let frames = layout.frames(in: area, gap: gap)
             var failed = false
             for window in candidates {
                 guard let frame = frames[window.id] else { continue }
                 let snapshot = originals[window.id]
+                let current = observed[window.id]
+                if let snapshot, let current, snapshot.target == frame, snapshot.lastPlaced.isNear(current) { continue }
                 let original = snapshot?.window ?? window
-                if (snapshot == nil && frame.isNear(window.frame)) || window.place(in: frame) {
-                    originals[window.id] = Original(window: original, lastPlaced: frame)
+                if let placed = window.place(in: frame, from: current, fittingTile: true) {
+                    observed[window.id] = placed
+                    originals[window.id] = Original(window: original, target: frame, lastPlaced: placed)
                 } else {
                     _ = window.place(in: original.frame)
                     originals.removeValue(forKey: window.id)

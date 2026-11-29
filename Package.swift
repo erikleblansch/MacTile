@@ -8,5 +8,6 @@ let package = Package(
         .target(name: "TileLayout"),
         .executableTarget(name: "MacTile", dependencies: ["TileLayout"]),
         .testTarget(name: "TileLayoutTests", dependencies: ["TileLayout"]),
+        .testTarget(name: "MacTileTests", dependencies: ["MacTile"]),
     ]
 )
