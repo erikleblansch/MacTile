@@ -7,6 +7,11 @@ final class AppSearch: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, N
         let name: String
     }
 
+    private enum IconState {
+        case loading
+        case ready(NSImage)
+    }
+
     private let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 500, height: 340),
                                 styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
@@ -18,6 +23,8 @@ final class AppSearch: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, N
     private var matches: [Result] = []
     private var catalogLoading = false
     private var newInstance = false
+    private var icons: [URL: IconState] = [:]
+    private let iconQueue = DispatchQueue(label: "io.github.erikleblansch.MacTile.icons", qos: .utility)
 
     override init() {
         super.init()
@@ -101,7 +108,12 @@ final class AppSearch: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, N
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let result = matches[row]
-        let icon = NSImageView(image: NSWorkspace.shared.icon(forFile: result.url.path))
+        let icon = NSImageView()
+        if case let .ready(image) = icons[result.url] {
+            icon.image = image
+        } else {
+            loadIcon(for: result.url)
+        }
         let label = NSTextField(labelWithString: result.name)
         label.lineBreakMode = .byTruncatingTail
         let stack = NSStackView(views: [icon, label])
@@ -111,6 +123,21 @@ final class AppSearch: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, N
             icon.heightAnchor.constraint(equalToConstant: 22),
         ])
         return stack
+    }
+
+    private func loadIcon(for url: URL) {
+        guard icons[url] == nil else { return }
+        icons[url] = .loading
+        iconQueue.async { [weak self] in
+            let image = NSWorkspace.shared.icon(forFile: url.path)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.icons[url] = .ready(image)
+                if let row = self.matches.firstIndex(where: { $0.url == url }) {
+                    self.table.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(integer: 0))
+                }
+            }
+        }
     }
 
     @objc private func openSelection() {
