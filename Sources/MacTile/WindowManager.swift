@@ -210,12 +210,13 @@ final class WindowManager: NSObject {
                 let members = Set(windows.filter { floating[$0.id] == nil }.map(\.id))
                 return savedLayouts[display]?.isPartialMatch(members) == true
             }
-            if awaitingAccessibility || partialLayout {
+            if groups.isEmpty || awaitingAccessibility || partialLayout {
                 nextAXScan = 0
                 return
             }
+        } else {
+            spaceArrivalDeadline = 0
         }
-        spaceArrivalDeadline = 0
         pendingDeparture = nil
         let didDrag = mouseWasDown
         mouseWasDown = false
