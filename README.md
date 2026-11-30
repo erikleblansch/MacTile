@@ -1,16 +1,32 @@
-# MacTile
+<p align="center"><img src=".github/assets/MacTile.png" width="120" height="120" alt="MacTile Vensterglas app icon"></p>
+<h1 align="center">MacTile</h1>
+<p align="center">Automatic window tiling for macOS.</p>
+<p align="center">
+  <a href="https://github.com/erikleblansch/MacTile/releases/latest/download/MacTile-universal.zip"><strong>Download for macOS</strong></a>
+  · <a href="#install">Install</a>
+  · <a href="#use-mactile">Use MacTile</a>
+  · <a href="https://github.com/erikleblansch/MacTile/releases">Release notes</a>
+</p>
+<p align="center">
+  <a href="https://github.com/erikleblansch/MacTile/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/erikleblansch/MacTile"></a>
+  <a href="https://github.com/erikleblansch/MacTile/actions/workflows/macos.yml"><img alt="macOS compatibility checks" src="https://github.com/erikleblansch/MacTile/actions/workflows/macos.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="GPL-3.0-or-later license" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue"></a>
+</p>
 
-Automatic window tiling for macOS, based on [NexTile](https://github.com/erikleblansch/NexTile). Open an app window and MacTile makes room. Close or minimize it and its neighbors reclaim the space. The controls live in a native status menu in the macOS menu bar.
+Open a window and MacTile makes room for it. Close or minimize it and neighboring tiles use the freed space. Control gaps, split direction and floating windows from the macOS menu bar.
 
 ## Install
 
-MacTile targets **macOS 15 Sequoia, macOS 26 Tahoe, and macOS 27 Golden Gate**. The universal download supports Apple silicon and Intel on the macOS versions offered for that Mac. See [macOS compatibility runs](https://github.com/erikleblansch/MacTile/actions/workflows/macos.yml) for the actual OS versions, test results and packaged launch logs.
+**Requirements** · macOS 15 or later. The universal app runs on Apple silicon and Intel Macs. See the [macOS compatibility checks](https://github.com/erikleblansch/MacTile/actions/workflows/macos.yml) for the tested combinations.
 
-1. Download the universal ZIP from [GitHub Releases](https://github.com/erikleblansch/MacTile/releases/latest), extract it, and move `MacTile.app` into Applications.
-2. Open MacTile and click its split-rectangle icon in the menu bar. The app runs as a menu bar utility.
-3. Choose **Grant Accessibility Access…**. In **System Settings → Privacy & Security → Accessibility**, enable MacTile. If it is missing from the list, add it using the `+` button. This permission lets MacTile read and change window geometry.
+1. [Download MacTile-universal.zip](https://github.com/erikleblansch/MacTile/releases/latest/download/MacTile-universal.zip) and double-click the ZIP in Finder.
+2. Drag **MacTile.app** into **Applications**, then open it from there. Look for its icon in the menu bar.
+3. In the MacTile menu, choose **Grant Accessibility Access…**. Enable MacTile under **System Settings → Privacy & Security → Accessibility**. If it is missing, use the **+** button to add the copy in Applications.
+4. Open two windows to try automatic tiling. Use the MacTile menu to adjust gaps or pause tiling.
 
-The download has an ad-hoc signature. If Gatekeeper blocks the first launch, use **Privacy & Security → Open Anyway** for this app after verifying the download. The release includes the ZIP's SHA-256 checksum.
+The [release page](https://github.com/erikleblansch/MacTile/releases/latest) includes a SHA-256 checksum. After verifying the download, use **System Settings → Privacy & Security → Open Anyway** if macOS blocks the first launch. MacTile is ad-hoc signed.
+
+**Updating** · Quit MacTile from its menu, replace the copy in Applications, then reopen it. macOS may ask you to enable Accessibility again. Spotlight reopening also needs **Input Monitoring** on supported macOS versions.
 
 ## Use MacTile
 
@@ -28,9 +44,9 @@ Launch apps with macOS Spotlight (Command-Space). On macOS 27 with the integrate
 
 Drag a tiled window's edge and release to resize the adjoining tile. Drop its title bar over another tile on the same display to split the destination.
 
-Layouts are calculated per display for the currently visible Space. MacTile restores an arrangement when the same set of windows returns from another Space or Mission Control. With Automatic split direction, MacTile can rearrange a crowded layout into rows or columns when the current splits cannot fit another window. The number of tiles depends on the display area, gaps and apps' minimum window sizes.
+Layouts are calculated per display for the currently visible Space. MacTile waits briefly for windows that are still appearing and restores the saved arrangement when they return from another Space or Mission Control. With Automatic split direction, MacTile can rearrange a crowded layout into rows or columns when the current splits cannot fit another window. The number of tiles depends on the display area, gaps and apps' minimum window sizes.
 
-MacTile reacts to window creation and focus notifications from apps that provide them. It also checks for visible window changes and periodically refreshes their Accessibility state. macOS apps control their initial window position. MacTile applies the tile as soon as the window is accessible. Terminal sizes its windows in whole character rows and columns. MacTile centers the window in its tile to distribute the small amount of space left by rounding. Dialogs, minimized windows, native full-screen windows and windows that cannot fit stay out of tiling. Custom window chrome, Stage Manager and third-party tilers can affect which windows macOS exposes.
+MacTile reacts to window creation and focus notifications from apps that provide them. It also checks for visible window changes and periodically refreshes their Accessibility state. macOS apps control their initial window position. MacTile applies the tile as soon as the window is accessible. Terminal sizes its windows in whole character rows and columns. MacTile gives the space left by rounding to neighboring tiles when a split can move and aligns Terminal with the gap between tiles where possible. Dialogs, minimized windows, native full-screen windows and windows that cannot fit stay out of tiling. Custom window chrome, Stage Manager and third-party tilers can affect which windows macOS exposes.
 
 MacTile leaves the system menu bar, clock and Mission Control controls intact. It does not need an account or a network connection.
 
@@ -41,7 +57,7 @@ On macOS with Xcode and Swift 5.10 or later. Run the desktop smoke test in a tes
 ```sh
 swift test
 bash scripts/package.sh --universal
-bash scripts/smoke-app.sh dist/MacTile-0.1.4-universal.zip dist/desktop-evidence
+bash scripts/smoke-app.sh dist/MacTile-0.1.6-universal.zip dist/desktop-evidence
 ```
 
 For a manual desktop check, launch the packaged app and grant Accessibility. Open two resizable windows, then check splitting, edge resizing, title-bar drag, minimizing and restoring. Toggle tiling off in the status menu and verify the original frame is restored. Run this with windows on each display and after switching Spaces. Check that the float menu item is marked only for the floating window. On macOS 27 with input monitoring enabled, open an additional Safari, Finder or Terminal window from Spotlight and check that it tiles. The hosted workflow tests layout geometry and packaged startup. Desktop automation depends on permissions available in the runner session.
