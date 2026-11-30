@@ -45,6 +45,7 @@ final class WindowManager: NSObject {
     private var lastApp: NSRunningApplication?
     private var mouseWasDown = false
     private var settleUntil: TimeInterval = 0
+    private var spaceArrivalDeadline: TimeInterval = 0
     private var pendingDeparture: (ids: Set<CGWindowID>, since: TimeInterval)?
     private var timer: Timer?
     private var scanScheduled = false
@@ -117,6 +118,7 @@ final class WindowManager: NSObject {
         layouts.removeAll()
         layoutMembers.removeAll()
         suspendDuringTransition()
+        spaceArrivalDeadline = settleUntil + 0.8
     }
 
     @objc private func screensChanged() {
@@ -190,27 +192,39 @@ final class WindowManager: NSObject {
             if pendingDeparture?.ids != ids { pendingDeparture = (ids, now) }
             guard let pendingDeparture, now - pendingDeparture.since >= 0.25 else { return }
         }
-        pendingDeparture = nil
-        let didDrag = mouseWasDown
-        mouseWasDown = false
         let displays = NSScreen.screens.compactMap { screen -> Display? in
             guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
             return Display(id: number.uint32Value, bounds: axRect(screen.frame, top: primary.frame.maxY),
                            visible: axRect(screen.visibleFrame, top: primary.frame.maxY))
         }
         guard !displays.isEmpty else { return }
-        previous = Dictionary(uniqueKeysWithValues: windows.map { ($0.id, $0) })
-        let livePIDs = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
-        originals = originals.filter { isLive($0.value.window, pids: livePIDs) }
-        floating = floating.filter { isLive($0.value, pids: livePIDs) }
-        blockedWindows.formIntersection(ids)
-        minimumSizes = minimumSizes.filter { ids.contains($0.key) }
         var groups: [CGDirectDisplayID: [AccessibleWindow]] = [:]
         for window in windows {
             let best = displays.max { coverage(window.frame, in: $0.bounds) < coverage(window.frame, in: $1.bounds) }
             guard let best, coverage(window.frame, in: best.bounds) > 0 else { continue }
             groups[best.id, default: []].append(window)
         }
+        if now < spaceArrivalDeadline {
+            let awaitingAccessibility = snapshot.contains { !ids.contains($0.id) && originals[$0.id] != nil }
+            let partialLayout = groups.contains { display, windows in
+                let members = Set(windows.filter { floating[$0.id] == nil }.map(\.id))
+                return savedLayouts[display]?.isPartialMatch(members) == true
+            }
+            if awaitingAccessibility || partialLayout {
+                nextAXScan = 0
+                return
+            }
+        }
+        spaceArrivalDeadline = 0
+        pendingDeparture = nil
+        let didDrag = mouseWasDown
+        mouseWasDown = false
+        previous = Dictionary(uniqueKeysWithValues: windows.map { ($0.id, $0) })
+        let livePIDs = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
+        originals = originals.filter { isLive($0.value.window, pids: livePIDs) }
+        floating = floating.filter { isLive($0.value, pids: livePIDs) }
+        blockedWindows.formIntersection(ids)
+        minimumSizes = minimumSizes.filter { ids.contains($0.key) }
         let pointer = CGPoint(x: NSEvent.mouseLocation.x, y: primary.frame.maxY - NSEvent.mouseLocation.y)
         for display in displays {
             update(display, windows: groups[display.id, default: []], drop: didDrag ? pointer : nil)
@@ -260,8 +274,10 @@ final class WindowManager: NSObject {
         }
 
         var observed = Dictionary(uniqueKeysWithValues: candidates.map { ($0.id, $0.frame) })
-        let placementOrder = candidates.filter { !existingIDs.contains($0.id) } +
+        let arrivalOrder = candidates.filter { !existingIDs.contains($0.id) } +
             candidates.filter { existingIDs.contains($0.id) }
+        let gridIDs = Set(candidates.filter(\.centersInTile).map(\.id))
+        let placementOrder = arrivalOrder.filter(\.centersInTile) + arrivalOrder.filter { !$0.centersInTile }
         for _ in 0..<(candidates.count * 3) {
             let frames = layout.frames(in: area, gap: gap)
             var failed = false
@@ -272,10 +288,15 @@ final class WindowManager: NSObject {
                 if let snapshot, let current, snapshot.target == frame, snapshot.lastPlaced.isNear(current) { continue }
                 let original = snapshot?.window ?? window
                 var constraint: CGSize?
-                if let placed = window.place(in: frame, from: current, fittingTile: true,
+                if let placed = window.place(in: frame, from: current, fittingTile: true, tileArea: area,
                                              constrainedTo: { constraint = $0 }) {
                     observed[window.id] = placed
                     originals[window.id] = Original(window: original, target: frame, lastPlaced: placed)
+                    if window.centersInTile, layout.fitGrid(window.id, size: placed.size, in: area,
+                                                          gap: gap, preservingSizesOf: gridIDs) {
+                        failed = true
+                        break
+                    }
                 } else {
                     observed[window.id] = AccessibilityWindows.frame(of: window.element)
                     if let constraint {
@@ -295,7 +316,7 @@ final class WindowManager: NSObject {
                             }
                         }
                     }
-                    let rejected = placementOrder.last {
+                    let rejected = arrivalOrder.last {
                         !existingIDs.contains($0.id) && frames[$0.id] != nil
                     } ?? window
                     let rejectedOriginal = originals.removeValue(forKey: rejected.id)?.window ?? rejected
@@ -347,6 +368,7 @@ final class WindowManager: NSObject {
         blockedWindows.removeAll()
         minimumSizes.removeAll()
         pendingDeparture = nil
+        spaceArrivalDeadline = 0
         mouseWasDown = false
         lastSnapshot = nil
         nextAXScan = 0

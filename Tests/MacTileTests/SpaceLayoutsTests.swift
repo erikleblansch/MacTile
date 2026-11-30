@@ -16,7 +16,10 @@ final class SpaceLayoutsTests: XCTestCase {
         cache.remember(original, members: members)
 
         original.remove(1)
+        XCTAssertTrue(cache.isPartialMatch(Set(original.ids)))
+        XCTAssertFalse(cache.isPartialMatch([2, 4]))
         cache.remember(original, members: Set(original.ids))
+        XCTAssertFalse(cache.isPartialMatch(Set(original.ids)))
         let restored = try XCTUnwrap(cache.bestMatch(members))
         XCTAssertEqual(restored.frames(in: display, gap: 8), expected)
     }

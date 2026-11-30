@@ -20,6 +20,10 @@ struct SpaceLayouts {
         snapshots.last { $0.members == ids }?.layout
     }
 
+    func isPartialMatch(_ ids: Set<TileID>) -> Bool {
+        !ids.isEmpty && exact(ids) == nil && snapshots.contains { ids.isStrictSubset(of: $0.members) }
+    }
+
     func bestMatch(_ ids: Set<TileID>) -> Layout? {
         if let match = exact(ids) { return match }
         var best: Layout?

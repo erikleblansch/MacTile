@@ -255,6 +255,34 @@ public struct Layout {
         return changed
     }
 
+    public mutating func fitGrid(_ id: TileID, size: CGSize, in area: CGRect, gap: CGFloat,
+                                 preservingSizesOf gridIDs: Set<TileID>) -> Bool {
+        guard var root else { return false }
+        var frames = root.frames(in: area, gap: gap)
+        var changed = false
+        for axis in Axis.allCases {
+            guard let frame = frames[id] else { break }
+            let length = axis.length(size)
+            let slack = axis.length(frame.size) - length
+            guard slack >= 1 else { continue }
+            for trailing in [true, false] {
+                let edge = trailing ? axis.end(frame) : axis.start(frame)
+                let change = EdgeChange(id: id, axis: axis, trailing: trailing, old: edge,
+                                        delta: trailing ? -slack : slack)
+                guard let candidate = root.resizing(change, in: area, gap: gap) else { continue }
+                let adjusted = candidate.frames(in: area, gap: gap)
+                guard let target = adjusted[id], abs(axis.length(target.size) - length) < 0.5,
+                      gridIDs.allSatisfy({ $0 == id || adjusted[$0]?.size == frames[$0]?.size }) else { continue }
+                root = candidate
+                frames = adjusted
+                changed = true
+                break
+            }
+        }
+        self.root = root
+        return changed
+    }
+
     private func fits(_ node: Node, in area: CGRect, gap: CGFloat) -> Bool {
         let minimum = node.minimum(gap: gap)
         return area.width >= minimum.width && area.height >= minimum.height

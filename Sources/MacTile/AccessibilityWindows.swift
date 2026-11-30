@@ -8,15 +8,16 @@ struct AccessibleWindow {
     let frame: CGRect
     let centersInTile: Bool
 
-    func place(in target: CGRect, from observed: CGRect? = nil, fittingTile: Bool = false,
+    func place(in target: CGRect, from observed: CGRect? = nil, fittingTile: Bool = false, tileArea: CGRect? = nil,
                constrainedTo: (CGSize) -> Void = { _ in }) -> CGRect? {
         guard let current = observed ?? AccessibilityWindows.frame(of: element) else { return nil }
-        return Self.place(in: target, from: current, fittingTile: fittingTile, centersInTile: centersInTile,
+        return Self.place(in: target, from: current, fittingTile: fittingTile, centersInTile: centersInTile, tileArea: tileArea,
                           readFrame: { AccessibilityWindows.frame(of: element) },
                           setPosition: setPosition, setSize: setSize, constrainedTo: constrainedTo)
     }
 
     static func place(in target: CGRect, from current: CGRect, fittingTile: Bool, centersInTile: Bool = false,
+                      tileArea: CGRect? = nil,
                       readFrame: () -> CGRect?,
                       setPosition: (CGPoint) -> Void, setSize: (CGSize) -> Void,
                       constrainedTo: (CGSize) -> Void = { _ in }) -> CGRect? {
@@ -65,15 +66,23 @@ struct AccessibleWindow {
         }
         guard target.contains(placed), placed.size.isNear(target.size, tolerance: snapTolerance) else { return nil }
         if centersInTile {
-            let center = CGPoint(x: target.minX + ((target.width - placed.width) / 2).rounded(.down),
-                                 y: target.minY + ((target.height - placed.height) / 2).rounded(.down))
-            if !placed.origin.isNear(center, tolerance: 0.5) {
-                setPosition(center)
-                guard let centered = readFrame(), target.contains(centered), centered.origin.isNear(center) else { return nil }
-                placed = centered
+            let x = gridOffset(slack: target.width - placed.width, atStart: target.minX == tileArea?.minX,
+                               atEnd: target.maxX == tileArea?.maxX)
+            let y = gridOffset(slack: target.height - placed.height, atStart: target.minY == tileArea?.minY,
+                               atEnd: target.maxY == tileArea?.maxY)
+            let origin = CGPoint(x: target.minX + x, y: target.minY + y)
+            if !placed.origin.isNear(origin, tolerance: 0.5) {
+                setPosition(origin)
+                guard let aligned = readFrame(), target.contains(aligned), aligned.origin.isNear(origin) else { return nil }
+                placed = aligned
             }
         }
         return placed
+    }
+
+    private static func gridOffset(slack: CGFloat, atStart: Bool, atEnd: Bool) -> CGFloat {
+        if atStart != atEnd { return atStart ? slack : 0 }
+        return (slack / 2).rounded(.down)
     }
 
     private func setPosition(_ origin: CGPoint) {

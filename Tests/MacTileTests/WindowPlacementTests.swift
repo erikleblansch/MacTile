@@ -49,6 +49,17 @@ final class WindowPlacementTests: XCTestCase {
         XCTAssertEqual(placed, tile)
     }
 
+    func testTerminalRoundingKeepsTheInteriorEdgesAligned() {
+        let area = CGRect(x: 8, y: 33, width: 1444, height: 844)
+        let tile = CGRect(x: 8, y: 33, width: 716, height: 419)
+        var frame = initial
+        let placed = AccessibleWindow.place(in: tile, from: initial, fittingTile: true, centersInTile: true,
+                                            tileArea: area, readFrame: { frame }, setPosition: { frame.origin = $0 },
+                                            setSize: { _ in frame.size = CGSize(width: 711, height: 413) })
+
+        XCTAssertEqual(placed, CGRect(x: 13, y: 39, width: 711, height: 413))
+    }
+
     func testExactFrameRestoreDoesNotAcceptARoundedSize() {
         var frame = tile
         let placed = AccessibleWindow.place(in: initial, from: tile, fittingTile: false, readFrame: { frame },

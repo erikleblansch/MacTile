@@ -90,14 +90,14 @@ final class Fixture: NSObject, NSApplicationDelegate {
               }),
               let bounds = window[kCGWindowBounds as String] as? [String: Any],
               let measured = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return }
-        let width = floor((area.width - 8) / 2)
-        let firstTile = CGRect(x: area.minX, y: area.minY, width: width, height: area.height)
-        let tile = CGRect(x: firstTile.maxX + 8, y: primary.frame.maxY - area.maxY,
-                          width: area.width - width - 8, height: area.height)
-        guard sibling.equalWithinRounding(to: firstTile),
-              tile.contains(measured),
-              abs(measured.midX - tile.midX) <= 2, abs(measured.midY - tile.midY) <= 2,
-              measured.width >= tile.width - 24, measured.height >= tile.height - 24 else {
+        let tile = CGRect(x: sibling.maxX + 8, y: primary.frame.maxY - area.maxY,
+                          width: area.maxX - sibling.maxX - 8, height: area.height)
+        let halfWidth = floor((area.width - 8) / 2)
+        guard abs(sibling.minX - area.minX) <= 2, abs(sibling.minY - area.minY) <= 2,
+              abs(sibling.height - area.height) <= 2, abs(sibling.width - halfWidth) <= 24,
+              abs(measured.minX - tile.minX) <= 2, abs(measured.maxX - area.maxX) <= 2,
+              abs(measured.midY - tile.midY) <= 2,
+              (tile.height - 24...tile.height + 2).contains(measured.height) else {
             terminalTileTicks = 0
             return
         }

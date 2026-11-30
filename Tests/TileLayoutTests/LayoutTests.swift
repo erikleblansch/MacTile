@@ -46,6 +46,27 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(layout.frames(in: area, gap: 8)[2], CGRect(x: 880, y: 0, width: 120, height: 600))
     }
 
+    func testGridRoundingGivesSpareSpaceToTheNeighborAndKeepsTheGap() {
+        var layout = pair()
+
+        XCTAssertTrue(layout.fitGrid(2, size: CGSize(width: 489, height: 600),
+                                     in: area, gap: 8, preservingSizesOf: [2]))
+
+        XCTAssertEqual(layout.frames(in: area, gap: 8), [
+            1: CGRect(x: 0, y: 0, width: 503, height: 600),
+            2: CGRect(x: 511, y: 0, width: 489, height: 600),
+        ])
+    }
+
+    func testGridRoundingKeepsTheSizeOfTheOtherGridWindow() {
+        var layout = pair()
+
+        XCTAssertFalse(layout.fitGrid(2, size: CGSize(width: 489, height: 600),
+                                      in: area, gap: 8, preservingSizesOf: [1, 2]))
+
+        XCTAssertEqual(layout.frames(in: area, gap: 8), pair().frames(in: area, gap: 8))
+    }
+
     func testLargerGapRespectsTileMinimumWithoutChangingSplitRatio() {
         let display = CGRect(x: 0, y: 0, width: 340, height: 600)
         let narrowGap = Layout.inset(display, gap: 8)
