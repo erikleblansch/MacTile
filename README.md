@@ -24,7 +24,7 @@ The download has an ad-hoc signature. If Gatekeeper blocks the first launch, use
 | Restore Windows When Tiling Stops | Restore windows that are still in their managed positions when you pause or quit |
 | New Window in [app] | Run the focused app's Command-N action. In Safari, this opens a new window that MacTile can tile |
 
-Launch apps with macOS Spotlight (Command-Space). On macOS 27 with the integrated Siri Spotlight interface, opening the Safari app result again adds one window if Safari already has an open window and Automatic Tiling is enabled. MacTile checks the selected app result for Return and double-click actions and leaves the original input event intact. This uses macOS Accessibility and input monitoring access. You can also use Command-N in Safari or choose **New Window in Safari** from MacTile.
+Launch apps with macOS Spotlight (Command-Space). On macOS 27 with the integrated Siri Spotlight interface, select a running app result and press Return or double-click it to open another window. This works when Automatic Tiling is enabled, the app already has a window, and MacTile can identify a dedicated **New Window** command in the app's menu. Safari, Finder and Terminal offer such commands. MacTile lets Spotlight activate the app and adds a window only if the app kept the existing set of windows. This uses macOS Accessibility and input monitoring access.
 
 Drag a tiled window's edge and release to resize the adjoining tile. Drop its title bar over another tile on the same display to split the destination.
 
@@ -44,7 +44,7 @@ bash scripts/package.sh --universal
 bash scripts/smoke-app.sh dist/MacTile-0.1.4-universal.zip dist/desktop-evidence
 ```
 
-For a manual desktop check, launch the packaged app and grant Accessibility. Open two resizable windows, then check splitting, edge resizing, title-bar drag, minimizing and restoring. Toggle tiling off in the status menu and verify the original frame is restored. Run this with windows on each display and after switching Spaces. Check that the float menu item is marked only for the floating window and that opening a second Safari window tiles both. The hosted workflow tests layout geometry and packaged startup. Desktop automation depends on permissions available in the runner session.
+For a manual desktop check, launch the packaged app and grant Accessibility. Open two resizable windows, then check splitting, edge resizing, title-bar drag, minimizing and restoring. Toggle tiling off in the status menu and verify the original frame is restored. Run this with windows on each display and after switching Spaces. Check that the float menu item is marked only for the floating window. On macOS 27 with input monitoring enabled, open an additional Safari, Finder or Terminal window from Spotlight and check that it tiles. The hosted workflow tests layout geometry and packaged startup. Desktop automation depends on permissions available in the runner session.
 
 ## License
 

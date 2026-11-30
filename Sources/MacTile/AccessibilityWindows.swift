@@ -139,22 +139,50 @@ enum AccessibilityWindows {
     }
 
     static func openNewWindow(in application: NSRunningApplication) -> Bool {
-        guard !application.isTerminated else { return false }
+        guard let command = menuItems(in: application).first(where: isPlainCommandN) else { return false }
+        return AXUIElementPerformAction(command, kAXPressAction as CFString) == .success
+    }
+
+    static func openExplicitNewWindow(in application: NSRunningApplication) -> Bool {
+        let commands = menuItems(in: application).compactMap { item -> AXUIElement? in
+            guard let title = read(kAXTitleAttribute, from: item) as? String,
+                  isNewWindowTitle(title), read(kAXEnabledAttribute, from: item) as? Bool == true else { return nil }
+            let submenu = children(of: item) ?? []
+            if submenu.isEmpty { return item }
+            let defaults = submenu.flatMap { children(of: $0) ?? [] }.filter(isPlainCommandN)
+            return defaults.count == 1 ? defaults.first : nil
+        }
+        guard commands.count == 1, let command = commands.first else { return false }
+        return AXUIElementPerformAction(command, kAXPressAction as CFString) == .success
+    }
+
+    private static let newWindowTitles: Set<String> = [
+        "new window", "new finder window",
+        "nieuw venster", "nieuw finder-venster",
+        "neues fenster", "neues finder-fenster",
+        "nouvelle fenêtre", "nouvelle fenêtre du finder",
+        "nueva ventana", "nueva ventana del finder",
+        "nuova finestra", "nuova finestra del finder",
+        "nova janela", "nova janela do finder"
+    ]
+
+    private static func isNewWindowTitle(_ title: String) -> Bool {
+        newWindowTitles.contains(title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+    }
+
+    private static func isPlainCommandN(_ item: AXUIElement) -> Bool {
+        (read(kAXMenuItemCmdCharAttribute, from: item) as? String)?.lowercased() == "n"
+            && read(kAXMenuItemCmdModifiersAttribute, from: item) as? Int == 0
+            && read(kAXEnabledAttribute, from: item) as? Bool == true
+    }
+
+    private static func menuItems(in application: NSRunningApplication) -> [AXUIElement] {
+        guard !application.isTerminated else { return [] }
         let app = AXUIElementCreateApplication(application.processIdentifier)
         AXUIElementSetMessagingTimeout(app, 0.10)
         guard let bar = read(kAXMenuBarAttribute, from: app), CFGetTypeID(bar) == AXUIElementGetTypeID(),
-              let headings = children(of: bar as! AXUIElement) else { return false }
-        for heading in headings {
-            for menu in children(of: heading) ?? [] {
-                for item in children(of: menu) ?? [] {
-                    guard let key = read(kAXMenuItemCmdCharAttribute, from: item) as? String, key.lowercased() == "n",
-                          read(kAXMenuItemCmdModifiersAttribute, from: item) as? Int == 0,
-                          read(kAXEnabledAttribute, from: item) as? Bool == true else { continue }
-                    return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
-                }
-            }
-        }
-        return false
+              let headings = children(of: bar as! AXUIElement) else { return [] }
+        return headings.flatMap { children(of: $0) ?? [] }.flatMap { children(of: $0) ?? [] }
     }
 
     private static func children(of element: AXUIElement) -> [AXUIElement]? {

@@ -3,7 +3,7 @@ import AppKit
 import ApplicationServices
 
 @MainActor
-final class SpotlightSafari {
+final class SpotlightReopen {
     private struct Reopen {
         let application: NSRunningApplication
         let windows: [AXUIElement]
@@ -22,7 +22,7 @@ final class SpotlightSafari {
             eventsOfInterest: events, callback: { _, type, event, context in
                 if let context {
                     MainActor.assumeIsolated {
-                        Unmanaged<SpotlightSafari>.fromOpaque(context).takeUnretainedValue().observe(type, event: event)
+                        Unmanaged<SpotlightReopen>.fromOpaque(context).takeUnretainedValue().observe(type, event: event)
                     }
                 }
                 return Unmanaged.passUnretained(event)
@@ -55,12 +55,12 @@ final class SpotlightSafari {
             && event.getIntegerValueField(.keyboardEventAutorepeat) == 0
         let doubleClick = type == .leftMouseDown && event.getIntegerValueField(.mouseEventClickState) == 2
         guard enter || doubleClick, let panel = spotlightPanel() else { return }
-        guard let cell = selectedCell(in: panel), isSafari(cell),
-              enter || contains(event.location, in: cell),
-              let safari = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Safari").first,
-              let windows = safariWindows(safari), !windows.isEmpty else { return }
         generation += 1
-        continueReopen(Reopen(application: safari, windows: windows), generation: generation,
+        guard let cell = selectedCell(in: panel),
+              enter || contains(event.location, in: cell),
+              let application = runningApplication(for: cell),
+              let windows = standardWindows(in: application), !windows.isEmpty else { return }
+        continueReopen(Reopen(application: application, windows: windows), generation: generation,
                        after: .milliseconds(180), retries: 8)
     }
 
@@ -74,9 +74,9 @@ final class SpotlightSafari {
                 }
                 return
             }
-            guard let windows = self.safariWindows(request.application), windows.count == request.windows.count,
+            guard let windows = self.standardWindows(in: request.application), windows.count == request.windows.count,
                   windows.allSatisfy({ window in request.windows.contains { CFEqual($0, window) } }) else { return }
-            _ = AccessibilityWindows.openNewWindow(in: request.application)
+            _ = AccessibilityWindows.openExplicitNewWindow(in: request.application)
         }
     }
 
@@ -114,15 +114,22 @@ final class SpotlightSafari {
         return CGRect(origin: origin, size: dimensions).contains(point)
     }
 
-    private func isSafari(_ cell: AXUIElement) -> Bool {
+    private func runningApplication(for cell: AXUIElement) -> NSRunningApplication? {
         guard let identifier = read(kAXIdentifierAttribute, from: cell) as? String,
               identifier.hasPrefix("Identifier:ResultCell,"),
-              identifier.hasSuffix(",Bundle:com.apple.applications") else { return false }
-        let title = children(of: cell).first { read(kAXRoleAttribute, from: $0) as? String == kAXStaticTextRole }
-        return title.flatMap { read(kAXValueAttribute, from: $0) as? String } == "Safari"
+              identifier.hasSuffix(",Bundle:com.apple.applications"),
+              let title = children(of: cell).first(where: {
+                  read(kAXRoleAttribute, from: $0) as? String == kAXStaticTextRole
+              }), let name = read(kAXValueAttribute, from: title) as? String, !name.isEmpty else { return nil }
+        let currentPID = ProcessInfo.processInfo.processIdentifier
+        let matches = NSWorkspace.shared.runningApplications.filter {
+            $0.activationPolicy == .regular && !$0.isTerminated && $0.processIdentifier != currentPID
+                && $0.bundleURL?.pathExtension == "app" && $0.localizedName == name
+        }
+        return matches.count == 1 ? matches.first : nil
     }
 
-    private func safariWindows(_ application: NSRunningApplication) -> [AXUIElement]? {
+    private func standardWindows(in application: NSRunningApplication) -> [AXUIElement]? {
         let app = AXUIElementCreateApplication(application.processIdentifier)
         AXUIElementSetMessagingTimeout(app, 0.06)
         return (read(kAXWindowsAttribute, from: app) as? [AXUIElement])?.filter {
