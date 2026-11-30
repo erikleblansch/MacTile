@@ -51,37 +51,14 @@ if osascript -e 'with timeout of 10 seconds' \
     -e 'get name of every menu item of menu 1 of statusItem' \
     -e 'end tell' -e 'end tell' -e 'end timeout' > "$evidence/status-menu.txt" 2>&1; then
     grep -q 'Automatic Tiling' "$evidence/status-menu.txt"
-    grep -q 'Search Applications' "$evidence/status-menu.txt"
-    echo 'PASS: the visible status menu contains the tiling and search actions.'
-    screencapture -x "$evidence/status-menu.png" 2> "$evidence/screencapture-menu.log" || true
-    search_result=0
-    osascript -e 'with timeout of 15 seconds' \
-        -e 'tell application "System Events"' -e 'tell process "MacTile"' \
-        -e 'click (first menu item of menu 1 of menu bar item 1 of last menu bar whose name starts with "Search Applications")' \
-        -e 'repeat 50 times' \
-        -e 'if exists window "MacTile Search" then exit repeat' \
-        -e 'delay 0.1' \
-        -e 'end repeat' \
-        -e 'if not (exists window "MacTile Search") then error "The MacTile Search window did not open"' \
-        -e 'keystroke "TextEdit"' \
-        -e 'repeat 30 times' \
-        -e 'set matchesFound to entire contents of window "MacTile Search"' \
-        -e 'repeat with field in matchesFound' \
-        -e 'try' \
-        -e 'if role of field is "AXTextField" and value of field is "TextEdit" then return "Search accepted keyboard input"' \
-        -e 'end try' \
-        -e 'end repeat' \
-        -e 'delay 0.1' \
-        -e 'end repeat' \
-        -e 'error "The MacTile Search field did not receive the keyboard input"' \
-        -e 'end tell' -e 'end tell' -e 'end timeout' > "$evidence/search.txt" 2>&1 || search_result=$?
-    screencapture -x "$evidence/search.png" 2> "$evidence/screencapture-search.log" || true
-    if (( search_result == 0 )); then
-        echo 'PASS: the status menu opens search and the search field accepts keyboard input.'
-    else
-        cat "$evidence/search.txt" >&2
-        sample "$pid" 2 10 -file "$evidence/search-sample.txt" >/dev/null 2>&1 || true
+    grep -q 'Float Focused Window' "$evidence/status-menu.txt"
+    grep -q 'New Window' "$evidence/status-menu.txt"
+    if grep -Eq 'Search Applications|Request a New App Instance' "$evidence/status-menu.txt"; then
+        echo 'FAIL: the status menu still contains the application launcher.' >&2
+        exit 1
     fi
+    echo 'PASS: the visible status menu offers tiling, floating and a new window.'
+    screencapture -x "$evidence/status-menu.png" 2> "$evidence/screencapture-menu.log" || true
 
     if ! grep -q 'Grant Accessibility Access' "$evidence/status-menu.txt"; then
         osascript -e 'tell application "System Events" to key code 53'
@@ -102,7 +79,6 @@ if osascript -e 'with timeout of 10 seconds' \
     else
         echo 'UNVERIFIED: MacTile has no Accessibility permission for the cross-process tiling fixture.'
     fi
-    (( search_result == 0 ))
 elif grep -Eqi 'not allowed|not authorized|assistive access|10004|1743' "$evidence/status-menu.txt"; then
     echo 'UNVERIFIED: hosted runner denied desktop UI scripting.'
 else

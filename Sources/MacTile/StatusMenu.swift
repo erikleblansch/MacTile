@@ -8,11 +8,10 @@ final class StatusMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let preferences = UserDefaults.standard
     private let menu = NSMenu()
     private var statusItem: NSStatusItem?
-    private var launcher: AppSearch?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         preferences.register(defaults: ["enabled": true, "restore": true, "gap": 8,
-                                        "direction": SplitDirection.automatic.rawValue, "newInstance": false])
+                                        "direction": SplitDirection.automatic.rawValue])
         manager.restore = preferences.bool(forKey: "restore")
         manager.gap = CGFloat(preferences.integer(forKey: "gap"))
         manager.direction = SplitDirection(rawValue: preferences.string(forKey: "direction") ?? "") ?? .automatic
@@ -57,14 +56,19 @@ final class StatusMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }))
         let window = manager.enabled ? manager.focusedWindow : nil
         let isFloating = window.map(manager.isFloating) ?? false
-        menu.addItem(item(isFloating ? "Tile Focused Window" : "Float Focused Window",
-                          action: #selector(floatWindow), enabled: window != nil))
+        let float = item("Float Focused Window", action: #selector(floatWindow),
+                         checked: isFloating, enabled: window != nil)
+        float.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "Warning")
+        float.representedObject = window
+        menu.addItem(float)
         menu.addItem(item("Reflow Windows", action: #selector(reflow), enabled: manager.enabled && trusted))
         menu.addItem(item("Restore Windows When Tiling Stops", action: #selector(toggleRestore), checked: manager.restore))
         menu.addItem(.separator())
-        menu.addItem(item("Search Applications…", action: #selector(showSearch)))
-        menu.addItem(item("Request a New App Instance From Search", action: #selector(toggleNewInstance),
-                          checked: preferences.bool(forKey: "newInstance")))
+        let app = manager.focusedApplication
+        let newWindow = item(app?.localizedName.map { "New Window in \($0)" } ?? "New Window",
+                             action: #selector(openNewWindow), enabled: trusted && app != nil)
+        newWindow.representedObject = app
+        menu.addItem(newWindow)
         menu.addItem(.separator())
         let quit = item("Quit MacTile", action: #selector(quit))
         quit.keyEquivalent = "q"
@@ -106,10 +110,6 @@ final class StatusMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         preferences.set(manager.restore, forKey: "restore")
     }
 
-    @objc private func toggleNewInstance() {
-        preferences.set(!preferences.bool(forKey: "newInstance"), forKey: "newInstance")
-    }
-
     @objc private func setGap(_ item: NSMenuItem) {
         manager.gap = CGFloat(item.tag)
         preferences.set(item.tag, forKey: "gap")
@@ -121,18 +121,18 @@ final class StatusMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         preferences.set(value, forKey: "direction")
     }
 
-    @objc private func floatWindow() {
-        if let window = manager.focusedWindow { manager.toggleFloating(window) }
+    @objc private func floatWindow(_ item: NSMenuItem) {
+        if let window = item.representedObject as? AccessibleWindow { manager.toggleFloating(window) }
+    }
+
+    @objc private func openNewWindow(_ item: NSMenuItem) {
+        guard let app = item.representedObject as? NSRunningApplication else { return }
+        DispatchQueue.main.async {
+            if !AccessibilityWindows.openNewWindow(in: app) { NSSound.beep() }
+        }
     }
 
     @objc private func reflow() { manager.reflow() }
     @objc private func quit() { NSApp.terminate(nil) }
 
-    @objc private func showSearch() {
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            if self.launcher == nil { self.launcher = AppSearch() }
-            self.launcher?.toggle(newInstance: self.preferences.bool(forKey: "newInstance"))
-        }
-    }
 }
