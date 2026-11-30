@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import AppKit
+import ApplicationServices
+
+@MainActor
+final class SpotlightSafari {
+    private struct Reopen {
+        let application: NSRunningApplication
+        let windows: [AXUIElement]
+    }
+
+    private var tap: CFMachPort?
+    private var source: CFRunLoopSource?
+    private var generation = 0
+
+    func startIfNeeded() {
+        guard #available(macOS 27, *), tap == nil, CGPreflightListenEventAccess() else { return }
+        let events = (CGEventMask(1) << CGEventType.keyDown.rawValue)
+            | (CGEventMask(1) << CGEventType.leftMouseDown.rawValue)
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+            eventsOfInterest: events, callback: { _, type, event, context in
+                if let context {
+                    MainActor.assumeIsolated {
+                        Unmanaged<SpotlightSafari>.fromOpaque(context).takeUnretainedValue().observe(type, event: event)
+                    }
+                }
+                return Unmanaged.passUnretained(event)
+            }, userInfo: Unmanaged.passUnretained(self).toOpaque()
+        ), let source = CFMachPortCreateRunLoopSource(nil, tap, 0) else { return }
+        self.tap = tap
+        self.source = source
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+    }
+
+    func stop() {
+        guard let tap else { return }
+        generation += 1
+        if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
+        CFMachPortInvalidate(tap)
+        source = nil
+        self.tap = nil
+    }
+
+    private func observe(_ type: CGEventType, event: CGEvent) {
+        if type == .tapDisabledByTimeout {
+            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            return
+        }
+        let modifiers: CGEventFlags = [.maskCommand, .maskControl, .maskShift, .maskAlternate]
+        guard event.flags.intersection(modifiers).isEmpty else { return }
+        let key = event.getIntegerValueField(.keyboardEventKeycode)
+        let enter = type == .keyDown && (key == 36 || key == 76)
+            && event.getIntegerValueField(.keyboardEventAutorepeat) == 0
+        let doubleClick = type == .leftMouseDown && event.getIntegerValueField(.mouseEventClickState) == 2
+        guard enter || doubleClick, let panel = spotlightPanel() else { return }
+        guard let cell = selectedCell(in: panel), isSafari(cell),
+              enter || contains(event.location, in: cell),
+              let safari = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Safari").first,
+              let windows = safariWindows(safari), !windows.isEmpty else { return }
+        generation += 1
+        continueReopen(Reopen(application: safari, windows: windows), generation: generation,
+                       after: .milliseconds(180), retries: 8)
+    }
+
+    private func continueReopen(_ request: Reopen, generation: Int, after delay: DispatchTimeInterval, retries: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.tap != nil, self.generation == generation, !request.application.isTerminated else { return }
+            if self.spotlightPanel() != nil ||
+                NSWorkspace.shared.frontmostApplication?.processIdentifier != request.application.processIdentifier {
+                if retries > 0 {
+                    self.continueReopen(request, generation: generation, after: .milliseconds(90), retries: retries - 1)
+                }
+                return
+            }
+            guard let windows = self.safariWindows(request.application), windows.count == request.windows.count,
+                  windows.allSatisfy({ window in request.windows.contains { CFEqual($0, window) } }) else { return }
+            _ = AccessibilityWindows.openNewWindow(in: request.application)
+        }
+    }
+
+    private func spotlightPanel() -> AXUIElement? {
+        let system = AXUIElementCreateSystemWide()
+        guard let focused = element(read(kAXFocusedApplicationAttribute, from: system)) else { return nil }
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(focused, &pid) == .success,
+              NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.campo" else { return nil }
+        let host = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(host, 0.06)
+        return element(read(kAXFocusedWindowAttribute, from: host))
+    }
+
+    private func selectedCell(in panel: AXUIElement) -> AXUIElement? {
+        var remaining = [panel]
+        for _ in 0..<32 {
+            guard let node = remaining.popLast() else { break }
+            if read(kAXSubroleAttribute, from: node) as? String == "AXCollectionList" {
+                let selection = read(kAXSelectedChildrenAttribute, from: node) as? [AXUIElement] ?? []
+                return selection.count == 1 ? selection.first : nil
+            }
+            remaining.append(contentsOf: children(of: node).reversed())
+        }
+        return nil
+    }
+
+    private func contains(_ point: CGPoint, in cell: AXUIElement) -> Bool {
+        guard let position = read(kAXPositionAttribute, from: cell), CFGetTypeID(position) == AXValueGetTypeID(),
+              let size = read(kAXSizeAttribute, from: cell), CFGetTypeID(size) == AXValueGetTypeID() else { return false }
+        var origin = CGPoint.zero
+        var dimensions = CGSize.zero
+        guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+              AXValueGetValue(size as! AXValue, .cgSize, &dimensions) else { return false }
+        return CGRect(origin: origin, size: dimensions).contains(point)
+    }
+
+    private func isSafari(_ cell: AXUIElement) -> Bool {
+        guard let identifier = read(kAXIdentifierAttribute, from: cell) as? String,
+              identifier.hasPrefix("Identifier:ResultCell,"),
+              identifier.hasSuffix(",Bundle:com.apple.applications") else { return false }
+        let title = children(of: cell).first { read(kAXRoleAttribute, from: $0) as? String == kAXStaticTextRole }
+        return title.flatMap { read(kAXValueAttribute, from: $0) as? String } == "Safari"
+    }
+
+    private func safariWindows(_ application: NSRunningApplication) -> [AXUIElement]? {
+        let app = AXUIElementCreateApplication(application.processIdentifier)
+        AXUIElementSetMessagingTimeout(app, 0.06)
+        return (read(kAXWindowsAttribute, from: app) as? [AXUIElement])?.filter {
+            read(kAXSubroleAttribute, from: $0) as? String == kAXStandardWindowSubrole
+        }
+    }
+
+    private func children(of element: AXUIElement) -> [AXUIElement] {
+        read(kAXChildrenAttribute, from: element) as? [AXUIElement] ?? []
+    }
+
+    private func read(_ attribute: String, from element: AXUIElement) -> CFTypeRef? {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success ? value : nil
+    }
+
+    private func element(_ value: CFTypeRef?) -> AXUIElement? {
+        guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        let node = value as! AXUIElement
+        return node
+    }
+}

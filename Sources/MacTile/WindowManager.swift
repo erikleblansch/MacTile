@@ -48,6 +48,7 @@ final class WindowManager: NSObject {
     private var timer: Timer?
     private var scanScheduled = false
     private var nextObserverRefresh: TimeInterval = 0
+    private let spotlightSafari = SpotlightSafari()
     private lazy var windowNotifications = WindowNotifications { [weak self] in self?.scheduleScan() }
 
     func start() {
@@ -137,9 +138,15 @@ final class WindowManager: NSObject {
     @objc private func tick() {
         _ = focusedApplication
         let now = ProcessInfo.processInfo.systemUptime
-        guard timer != nil, enabled, AXIsProcessTrusted(), now >= settleUntil else { return }
+        guard timer != nil, enabled else { return }
+        guard AXIsProcessTrusted() else {
+            spotlightSafari.stop()
+            return
+        }
+        guard now >= settleUntil else { return }
         if now >= nextObserverRefresh {
             nextObserverRefresh = now + 2
+            spotlightSafari.startIfNeeded()
             windowNotifications.update(apps: NSWorkspace.shared.runningApplications)
         }
         if CGEventSource.buttonState(.combinedSessionState, button: .left) {
@@ -297,6 +304,7 @@ final class WindowManager: NSObject {
     }
 
     private func stopManaging() {
+        spotlightSafari.stop()
         if restore && AXIsProcessTrusted() {
             for item in Array(originals.values) { restoreWindow(item.window) }
         }
