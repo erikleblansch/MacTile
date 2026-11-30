@@ -19,16 +19,18 @@ The download has an ad-hoc signature. If Gatekeeper blocks the first launch, use
 | Automatic Tiling | Enable or pause tiling |
 | Window Gaps | Choose 0, 4, 8, 12, 16, 24 or 32 points |
 | Split Direction | Split along the longest side, side by side or top to bottom |
-| Float Focused Window | Exclude the focused window or return it to the layout |
+| Float Focused Window | Toggle floating for the focused window. A checkmark indicates that this window is floating |
 | Reflow Windows | Rebuild the layouts from currently visible windows |
 | Restore Windows When Tiling Stops | Restore windows that are still in their managed positions when you pause or quit |
-| Search Applications | Open the native search window from the MacTile menu |
+| New Window in [app] | Run the focused app's Command-N action. In Safari, this opens a new window that MacTile can tile |
 
-Drag a tiled window's edge and release to resize the adjoining tile. Drop its title bar over another tile on the same display to split the destination. In Search, type an application name, use the arrow keys to select it, then press Return to open it. Escape closes Search. The app-instance option requests a separate instance from macOS, subject to support by the selected app.
+Launch apps with macOS Spotlight (Command-Space). Searching for an already open app by name uses that app's standard macOS reopen behavior. To open a second Safari window, use Command-N in Safari or choose **New Window in Safari** from MacTile.
+
+Drag a tiled window's edge and release to resize the adjoining tile. Drop its title bar over another tile on the same display to split the destination.
 
 Layouts are calculated per display for the currently visible Space. Switch Spaces with the usual macOS shortcuts or Mission Control. MacTile reuses a recent layout when it recognizes its windows after a switch. Small sizing adjustments such as Terminal's character grid are supported. Windows that cannot fit their tile, dialogs, minimized windows and native full-screen windows stay out of tiling. Custom window chrome, Stage Manager and third-party tilers can affect which windows macOS exposes.
 
-MacTile leaves the system menu bar, clock and Mission Control controls intact. Search opens in its own window and indexes local applications. It does not need an account or a network connection.
+MacTile leaves the system menu bar, clock and Mission Control controls intact. It does not need an account or a network connection.
 
 ## Build and verify
 
@@ -37,10 +39,10 @@ On macOS with Xcode and Swift 5.10 or later. Run the desktop smoke test in a tes
 ```sh
 swift test
 bash scripts/package.sh --universal
-bash scripts/smoke-app.sh dist/MacTile-0.1.1-universal.zip dist/desktop-evidence
+bash scripts/smoke-app.sh dist/MacTile-0.1.2-universal.zip dist/desktop-evidence
 ```
 
-For a manual desktop check, launch the packaged app and grant Accessibility. Open two resizable windows, then check splitting, edge resizing, title-bar drag, minimizing and restoring. Toggle tiling off in the status menu and verify the original frame is restored. Run this with windows on each display and after switching Spaces. Check the search field and the status menu in both appearances. The hosted workflow tests layout geometry and packaged startup. Desktop automation depends on permissions available in the runner session.
+For a manual desktop check, launch the packaged app and grant Accessibility. Open two resizable windows, then check splitting, edge resizing, title-bar drag, minimizing and restoring. Toggle tiling off in the status menu and verify the original frame is restored. Run this with windows on each display and after switching Spaces. Check that the float menu item is marked only for the floating window and that opening a second Safari window tiles both. The hosted workflow tests layout geometry and packaged startup. Desktop automation depends on permissions available in the runner session.
 
 ## License
 
