@@ -8,7 +8,7 @@ final class WindowManager: NSObject {
     var enabled = true {
         didSet {
             guard oldValue != enabled else { return }
-            if enabled { tick() } else { stopManaging() }
+            if enabled { scanNow() } else { stopManaging() }
         }
     }
     var restore = true
@@ -17,6 +17,7 @@ final class WindowManager: NSObject {
             guard oldValue != gap else { return }
             blockedWindows.removeAll()
             mouseWasDown = false
+            nextAXScan = 0
         }
     }
     var direction = SplitDirection.automatic { didSet { if oldValue != direction { reflow() } } }
@@ -48,17 +49,23 @@ final class WindowManager: NSObject {
     private var timer: Timer?
     private var scanScheduled = false
     private var nextObserverRefresh: TimeInterval = 0
+    private var nextAXScan: TimeInterval = 0
+    private var axCatchupUntil: TimeInterval = 0
+    private var lastSnapshot: [AccessibilityWindows.VisibleWindow]?
     private let spotlightReopen = SpotlightReopen()
     private lazy var windowNotifications = WindowNotifications { [weak self] in self?.scheduleScan() }
 
     func start() {
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(spaceChanged),
                                                          name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(applicationActivated),
+                                                         name: NSWorkspace.didActivateApplicationNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
-        timer = Timer.scheduledTimer(timeInterval: 0.10, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
-        timer?.tolerance = 0.01
-        tick()
+        timer = Timer.scheduledTimer(timeInterval: 0.05, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
+        timer?.tolerance = 0.005
+        applicationActivated()
+        scanNow()
     }
 
     func stop() {
@@ -71,10 +78,14 @@ final class WindowManager: NSObject {
     }
 
     var focusedApplication: NSRunningApplication? {
-        if let front = NSWorkspace.shared.frontmostApplication, front.activationPolicy == .regular,
-           front.processIdentifier != ProcessInfo.processInfo.processIdentifier { lastApp = front }
+        applicationActivated()
         guard let lastApp, !lastApp.isTerminated else { return nil }
         return lastApp
+    }
+
+    @objc private func applicationActivated() {
+        if let front = NSWorkspace.shared.frontmostApplication, front.activationPolicy == .regular,
+           front.processIdentifier != ProcessInfo.processInfo.processIdentifier { lastApp = front }
     }
 
     var focusedWindow: AccessibleWindow? {
@@ -91,15 +102,15 @@ final class WindowManager: NSObject {
             restoreWindow(window)
         }
         blockedWindows.remove(window.id)
-        tick()
+        scanNow()
     }
 
     func reflow() {
         layouts.removeAll()
         savedLayouts.removeAll()
         layoutMembers.removeAll()
-            blockedWindows.removeAll()
-        tick()
+        blockedWindows.removeAll()
+        scanNow()
     }
 
     @objc private func spaceChanged() {
@@ -117,6 +128,9 @@ final class WindowManager: NSObject {
         pendingDeparture = nil
         mouseWasDown = false
         blockedWindows.removeAll()
+        lastSnapshot = nil
+        nextAXScan = 0
+        axCatchupUntil = 0
     }
 
     private func scheduleScan() {
@@ -126,23 +140,28 @@ final class WindowManager: NSObject {
             guard let self else { return }
             self.scanScheduled = false
             let before = Set(self.previous.keys)
-            self.tick()
+            self.scanNow()
             if Set(self.previous.keys) == before {
                 DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(16)) { [weak self] in
-                    self?.tick()
+                    self?.scanNow()
                 }
             }
         }
     }
 
+    private func scanNow() {
+        nextAXScan = 0
+        tick()
+    }
+
     @objc private func tick() {
-        _ = focusedApplication
-        let now = ProcessInfo.processInfo.systemUptime
         guard timer != nil, enabled else { return }
         guard AXIsProcessTrusted() else {
             spotlightReopen.stop()
+            nextAXScan = 0
             return
         }
+        let now = ProcessInfo.processInfo.systemUptime
         guard now >= settleUntil else { return }
         if now >= nextObserverRefresh {
             nextObserverRefresh = now + 2
@@ -153,7 +172,19 @@ final class WindowManager: NSObject {
             mouseWasDown = true
             return
         }
-        guard let windows = AccessibilityWindows.visible(previous: previous), let primary = NSScreen.screens.first else { return }
+        guard let snapshot = AccessibilityWindows.snapshot() else { return }
+        let changed = snapshot != lastSnapshot
+        if changed {
+            if let lastSnapshot, !snapshot.elementsEqual(lastSnapshot, by: { $0.id == $1.id }) {
+                axCatchupUntil = now + 0.25
+            }
+            lastSnapshot = snapshot
+        }
+        let departureIsDue = pendingDeparture.map { now - $0.since >= 0.25 } ?? false
+        guard changed || now >= nextAXScan || now < axCatchupUntil || departureIsDue || mouseWasDown else { return }
+        nextAXScan = now + 0.75
+        let windows = AccessibilityWindows.visible(in: snapshot, previous: previous)
+        guard let primary = NSScreen.screens.first else { return }
         let ids = Set(windows.map(\.id))
         if !layouts.isEmpty, !Set(previous.keys).isSubset(of: ids) {
             if pendingDeparture?.ids != ids { pendingDeparture = (ids, now) }
@@ -317,6 +348,9 @@ final class WindowManager: NSObject {
         minimumSizes.removeAll()
         pendingDeparture = nil
         mouseWasDown = false
+        lastSnapshot = nil
+        nextAXScan = 0
+        axCatchupUntil = 0
     }
 
     private func axRect(_ rect: CGRect, top: CGFloat) -> CGRect {

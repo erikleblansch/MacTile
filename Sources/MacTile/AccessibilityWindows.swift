@@ -93,11 +93,12 @@ struct AccessibleWindow {
 
 @MainActor
 enum AccessibilityWindows {
-    private static let windowAttributes = [
-        kAXPositionAttribute, kAXSizeAttribute, kAXSubroleAttribute, kAXMinimizedAttribute, "AXFullScreen"
+    nonisolated private static let frameAttributes = [kAXPositionAttribute, kAXSizeAttribute]
+    private static let windowAttributes = frameAttributes + [
+        kAXSubroleAttribute, kAXMinimizedAttribute, "AXFullScreen"
     ]
 
-    private struct VisibleWindow {
+    struct VisibleWindow: Equatable {
         let id: CGWindowID
         let pid: pid_t
         let frame: CGRect
@@ -115,10 +116,14 @@ enum AccessibilityWindows {
         }
     }
 
-    static func visible(previous: [CGWindowID: AccessibleWindow]) -> [AccessibleWindow]? {
+    static func snapshot() -> [VisibleWindow]? {
         guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] else { return nil }
-        let groups = Dictionary(grouping: info.compactMap(VisibleWindow.init), by: \.pid)
+        return info.compactMap(VisibleWindow.init).sorted { $0.id < $1.id }
+    }
+
+    static func visible(in snapshot: [VisibleWindow], previous: [CGWindowID: AccessibleWindow]) -> [AccessibleWindow] {
+        let groups = Dictionary(grouping: snapshot, by: \.pid)
         var result: [AccessibleWindow] = []
         for app in NSWorkspace.shared.runningApplications
             where app.activationPolicy == .regular && app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
@@ -138,8 +143,9 @@ enum AccessibilityWindows {
                     guard $0.frame.isNear(frame, tolerance: 4), let old = previous[$0.id] else { return false }
                     return CFEqual(old.element, window)
                 }
-                let unclaimed = visible.firstIndex { previous[$0.id] == nil && $0.frame.isNear(frame, tolerance: 4) }
-                guard let index = existing ?? unclaimed else { continue }
+                guard let index = existing ?? visible.firstIndex(where: {
+                    previous[$0.id] == nil && $0.frame.isNear(frame, tolerance: 4)
+                }) else { continue }
                 let item = visible.remove(at: index)
                 if existing == nil && !(settable(kAXPositionAttribute, on: window) && settable(kAXSizeAttribute, on: window)) {
                     continue
@@ -210,6 +216,12 @@ enum AccessibilityWindows {
     }
 
     nonisolated static func frame(of element: AXUIElement) -> CGRect? {
+        var values: CFArray?
+        if AXUIElementCopyMultipleAttributeValues(element, frameAttributes as CFArray, [], &values) == .success,
+           let attributes = values as? [CFTypeRef], attributes.count == frameAttributes.count,
+           let frame = frame(position: attributes[0], size: attributes[1]) {
+            return frame
+        }
         guard let position = read(kAXPositionAttribute, from: element),
               let size = read(kAXSizeAttribute, from: element) else { return nil }
         return frame(position: position, size: size)
