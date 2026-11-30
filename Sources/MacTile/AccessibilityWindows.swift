@@ -64,6 +64,11 @@ struct AccessibleWindow {
             guard let adjusted = frame(at: target.origin) else { return nil }
             placed = adjusted
         }
+        if placed.width > target.width || placed.height > target.height {
+            constrainedTo(CGSize(width: placed.width > target.width ? placed.width : 0,
+                                 height: placed.height > target.height ? placed.height : 0))
+            return nil
+        }
         guard target.contains(placed), placed.size.isNear(target.size, tolerance: snapTolerance) else { return nil }
         if centersInTile {
             let x = gridOffset(slack: target.width - placed.width, atStart: target.minX == tileArea?.minX,

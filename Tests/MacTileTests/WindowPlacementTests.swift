@@ -28,6 +28,20 @@ final class WindowPlacementTests: XCTestCase {
         XCTAssertEqual(placed, nil)
     }
 
+    func testMinimumWidthJustAboveTheTileIsReportedAfterSizeRetries() {
+        let tile = CGRect(x: 735, y: 37, width: 731, height: 839)
+        var frame = CGRect(x: 730, y: 37, width: 736, height: 839)
+        var minimum: CGSize?
+
+        let placed = AccessibleWindow.place(in: tile, from: frame, fittingTile: true, readFrame: { frame },
+                                            setPosition: { frame.origin = $0 }, setSize: { requested in
+            frame.size = CGSize(width: max(requested.width, 736), height: requested.height)
+        }, constrainedTo: { minimum = $0 })
+
+        XCTAssertNil(placed)
+        XCTAssertEqual(minimum, CGSize(width: 736, height: 0))
+    }
+
     func testTerminalUsesTheClosestGridSizeAndBalancesTheRemainder() {
         let tile = CGRect(x: 8, y: 33, width: 716, height: 419)
         var frame = initial
