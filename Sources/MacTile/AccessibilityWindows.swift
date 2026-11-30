@@ -6,19 +6,24 @@ struct AccessibleWindow {
     let id: CGWindowID
     let element: AXUIElement
     let frame: CGRect
+    let centersInTile: Bool
 
     func place(in target: CGRect, from observed: CGRect? = nil, fittingTile: Bool = false,
                constrainedTo: (CGSize) -> Void = { _ in }) -> CGRect? {
         guard let current = observed ?? AccessibilityWindows.frame(of: element) else { return nil }
-        return Self.place(in: target, from: current, fittingTile: fittingTile,
+        return Self.place(in: target, from: current, fittingTile: fittingTile, centersInTile: centersInTile,
                           readFrame: { AccessibilityWindows.frame(of: element) },
                           setPosition: setPosition, setSize: setSize, constrainedTo: constrainedTo)
     }
 
-    static func place(in target: CGRect, from current: CGRect, fittingTile: Bool, readFrame: () -> CGRect?,
+    static func place(in target: CGRect, from current: CGRect, fittingTile: Bool, centersInTile: Bool = false,
+                      readFrame: () -> CGRect?,
                       setPosition: (CGPoint) -> Void, setSize: (CGSize) -> Void,
                       constrainedTo: (CGSize) -> Void = { _ in }) -> CGRect? {
-        if current.isNear(target) { return current }
+        func exactEnough(_ frame: CGRect) -> Bool {
+            frame.isNear(target) && (!fittingTile || target.contains(frame))
+        }
+        if exactEnough(current) { return current }
 
         func frame(at origin: CGPoint) -> CGRect? {
             guard let current = readFrame() else { return nil }
@@ -28,12 +33,15 @@ struct AccessibleWindow {
         }
 
         let resize = !current.size.isNear(target.size)
+            || (fittingTile && (current.width > target.width || current.height > target.height))
         let shrinks = target.width <= current.width && target.height <= current.height
         if resize && shrinks { setSize(target.size) }
-        if !current.origin.isNear(target.origin) { setPosition(target.origin) }
+        if !current.origin.isNear(target.origin) || (fittingTile && current.origin != target.origin) {
+            setPosition(target.origin)
+        }
         if resize && !shrinks { setSize(target.size) }
         guard var placed = frame(at: target.origin) else { return nil }
-        if placed.isNear(target) { return placed }
+        if exactEnough(placed) { return placed }
 
         let snapTolerance: CGFloat = 24
         guard fittingTile else { return nil }
@@ -45,15 +53,26 @@ struct AccessibleWindow {
             return nil
         }
         guard placed.origin.isNear(target.origin) else { return nil }
-        if placed.width > target.width || placed.height > target.height {
-            let smaller = CGSize(width: placed.width > target.width ? target.width - snapTolerance / 2 : target.width,
-                                 height: placed.height > target.height ? target.height - snapTolerance / 2 : target.height)
+        var smaller = target.size
+        let retrySteps: [CGFloat] = [3, 5, 8, 8]
+        for step in retrySteps {
+            guard placed.width > target.width || placed.height > target.height else { break }
+            if placed.width > target.width { smaller.width -= step }
+            if placed.height > target.height { smaller.height -= step }
             setSize(smaller)
             guard let adjusted = frame(at: target.origin) else { return nil }
             placed = adjusted
         }
-        guard placed.origin.isNear(target.origin), placed.size.isNear(target.size, tolerance: snapTolerance),
-              placed.maxX <= target.maxX, placed.maxY <= target.maxY else { return nil }
+        guard target.contains(placed), placed.size.isNear(target.size, tolerance: snapTolerance) else { return nil }
+        if centersInTile {
+            let center = CGPoint(x: target.minX + ((target.width - placed.width) / 2).rounded(.down),
+                                 y: target.minY + ((target.height - placed.height) / 2).rounded(.down))
+            if !placed.origin.isNear(center, tolerance: 0.5) {
+                setPosition(center)
+                guard let centered = readFrame(), target.contains(centered), centered.origin.isNear(center) else { return nil }
+                placed = centered
+            }
+        }
         return placed
     }
 
@@ -104,6 +123,7 @@ enum AccessibilityWindows {
         for app in NSWorkspace.shared.runningApplications
             where app.activationPolicy == .regular && app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             guard var visible = groups[app.processIdentifier], !app.isHidden else { continue }
+            let centersInTile = app.bundleIdentifier == "com.apple.Terminal"
             let application = AXUIElementCreateApplication(app.processIdentifier)
             AXUIElementSetMessagingTimeout(application, 0.10)
             guard let windows = read(kAXWindowsAttribute, from: application) as? [AXUIElement] else { continue }
@@ -124,7 +144,7 @@ enum AccessibilityWindows {
                 if existing == nil && !(settable(kAXPositionAttribute, on: window) && settable(kAXSizeAttribute, on: window)) {
                     continue
                 }
-                result.append(AccessibleWindow(id: item.id, element: window, frame: frame))
+                result.append(AccessibleWindow(id: item.id, element: window, frame: frame, centersInTile: centersInTile))
             }
         }
         return result.sorted { $0.id < $1.id }

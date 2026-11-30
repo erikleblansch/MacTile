@@ -30,7 +30,7 @@ Drag a tiled window's edge and release to resize the adjoining tile. Drop its ti
 
 Layouts are calculated per display for the currently visible Space. MacTile restores an arrangement when the same set of windows returns from another Space or Mission Control. With Automatic split direction, MacTile can rearrange a crowded layout into rows or columns when the current splits cannot fit another window. The number of tiles depends on the display area, gaps and apps' minimum window sizes.
 
-MacTile reacts to window creation and focus notifications from apps that provide them, with periodic discovery as a fallback. macOS apps control their initial window position. MacTile applies the tile as soon as the window is accessible. Small sizing adjustments such as Terminal's character grid are supported. Dialogs, minimized windows, native full-screen windows and windows that cannot fit stay out of tiling. Custom window chrome, Stage Manager and third-party tilers can affect which windows macOS exposes.
+MacTile reacts to window creation and focus notifications from apps that provide them, with periodic discovery as a fallback. macOS apps control their initial window position. MacTile applies the tile as soon as the window is accessible. Terminal sizes its windows in whole character rows and columns. MacTile centers the window in its tile to distribute the small amount of space left by rounding. Dialogs, minimized windows, native full-screen windows and windows that cannot fit stay out of tiling. Custom window chrome, Stage Manager and third-party tilers can affect which windows macOS exposes.
 
 MacTile leaves the system menu bar, clock and Mission Control controls intact. It does not need an account or a network connection.
 

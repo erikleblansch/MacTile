@@ -95,9 +95,9 @@ final class Fixture: NSObject, NSApplicationDelegate {
         let tile = CGRect(x: firstTile.maxX + 8, y: primary.frame.maxY - area.maxY,
                           width: area.width - width - 8, height: area.height)
         guard sibling.equalWithinRounding(to: firstTile),
-              abs(measured.minX - tile.minX) <= 2, abs(measured.minY - tile.minY) <= 2,
-              (tile.width - 24...tile.width + 2).contains(measured.width),
-              (tile.height - 24...tile.height + 2).contains(measured.height) else {
+              tile.contains(measured),
+              abs(measured.midX - tile.midX) <= 2, abs(measured.midY - tile.midY) <= 2,
+              measured.width >= tile.width - 24, measured.height >= tile.height - 24 else {
             terminalTileTicks = 0
             return
         }

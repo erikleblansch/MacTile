@@ -28,6 +28,27 @@ final class WindowPlacementTests: XCTestCase {
         XCTAssertEqual(placed, nil)
     }
 
+    func testTerminalUsesTheClosestGridSizeAndBalancesTheRemainder() {
+        let tile = CGRect(x: 8, y: 33, width: 716, height: 419)
+        var frame = initial
+        let placed = AccessibleWindow.place(in: tile, from: initial, fittingTile: true, centersInTile: true,
+                                            readFrame: { frame }, setPosition: { frame.origin = $0 }, setSize: { requested in
+            frame.size = CGSize(width: ((requested.width - 1) / 10).rounded() * 10 + 1,
+                                height: (requested.height / 15).rounded(.down) * 15 + 8)
+        })
+
+        XCTAssertEqual(placed, CGRect(x: 10, y: 36, width: 711, height: 413))
+    }
+
+    func testNearSizeDoesNotPermitOverlapWithTheNextTile() {
+        let tile = CGRect(x: 8, y: 33, width: 400, height: 300)
+        var frame = CGRect(x: 8, y: 33, width: 401, height: 300)
+        let placed = AccessibleWindow.place(in: tile, from: frame, fittingTile: true,
+                                            readFrame: { frame }, setPosition: { frame.origin = $0 }, setSize: { frame.size = $0 })
+
+        XCTAssertEqual(placed, tile)
+    }
+
     func testExactFrameRestoreDoesNotAcceptARoundedSize() {
         var frame = tile
         let placed = AccessibleWindow.place(in: initial, from: tile, fittingTile: false, readFrame: { frame },
