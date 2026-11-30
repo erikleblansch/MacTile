@@ -20,7 +20,14 @@ final class StatusMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.autoenablesItems = false
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
-            button.image = NSImage(systemSymbolName: "rectangle.split.2x1", accessibilityDescription: "MacTile")
+            if let url = Bundle.main.url(forResource: "MacTileMenuTemplate", withExtension: "pdf"),
+               let icon = NSImage(contentsOf: url) {
+                icon.size = NSSize(width: 18, height: 18)
+                icon.isTemplate = true
+                button.image = icon
+            } else {
+                button.image = NSImage(systemSymbolName: "rectangle.split.2x1", accessibilityDescription: "MacTile")
+            }
             if button.image == nil { button.title = "MT" }
             button.toolTip = "MacTile"
             button.setAccessibilityLabel("MacTile")

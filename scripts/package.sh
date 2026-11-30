@@ -20,6 +20,7 @@ bundle="$work/MacTile.app"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources" dist
 cp Packaging/Info.plist "$bundle/Contents/Info.plist"
 cp LICENSE "$bundle/Contents/Resources/LICENSE"
+cp Packaging/MacTile.icns Packaging/MacTileMenuTemplate.pdf "$bundle/Contents/Resources/"
 plutil -lint "$bundle/Contents/Info.plist"
 binaries=()
 for architecture in "${architectures[@]}"; do
