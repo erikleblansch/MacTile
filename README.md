@@ -40,7 +40,7 @@ The [release page](https://github.com/erikleblansch/MacTile/releases/latest) inc
 | Restore Windows When Tiling Stops | Restore windows that are still in their managed positions when you pause or quit |
 | New Window in [app] | Run the focused app's Command-N action. In Safari, this opens a new window that MacTile can tile |
 
-Launch apps with macOS Spotlight (Command-Space). On macOS 27 with the integrated Siri Spotlight interface, select a running app result and press Return or double-click it to open another window. This works when Automatic Tiling is enabled, the app already has a window, and MacTile can identify a dedicated **New Window** command in the app's menu. Safari, Finder and Terminal offer such commands. MacTile lets Spotlight activate the app and adds a window only if the app kept the existing set of windows. This uses macOS Accessibility and input monitoring access.
+On macOS 27 with the integrated Siri Spotlight interface, press **Command-Space** and open an app result with Return or a double-click. You can also click an app in the native **Apps** grid or select it with the keyboard and press Return. If the app is already running with an open window, MacTile can open another one for apps with a dedicated **New Window** command such as Safari, Finder and Terminal. The feature uses macOS Accessibility and Input Monitoring, and Automatic Tiling must be enabled.
 
 Drag a tiled window's edge and release to resize the adjoining tile. Drop its title bar over another tile on the same display to split the destination.
 

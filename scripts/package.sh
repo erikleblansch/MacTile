@@ -21,6 +21,20 @@ mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources" dist
 cp Packaging/Info.plist "$bundle/Contents/Info.plist"
 cp LICENSE "$bundle/Contents/Resources/LICENSE"
 cp Packaging/MacTile.icns Packaging/MacTileMenuTemplate.pdf "$bundle/Contents/Resources/"
+sdk_version=$(xcrun --sdk macosx --show-sdk-version)
+if (( ${sdk_version%%.*} >= 26 )) && xcrun --find actool >/dev/null 2>&1; then
+    mkdir -p "$work/MacTile.icon/Assets" "$work/icon-assets"
+    cp Packaging/MacTile.icon/icon.json "$work/MacTile.icon/"
+    cp .github/assets/MacTile.png "$work/MacTile.icon/Assets/"
+    xcrun actool --compile "$work/icon-assets" --platform macosx --target-device mac \
+        --minimum-deployment-target 15.0 --app-icon MacTile \
+        --output-partial-info-plist "$work/icon-info.plist" "$work/MacTile.icon"
+    cp "$work/icon-assets/Assets.car" "$bundle/Contents/Resources/"
+    /usr/libexec/PlistBuddy -c 'Add :CFBundleIconName string MacTile' "$bundle/Contents/Info.plist"
+elif [[ ${MAC_TILE_REQUIRE_MODERN_ICON:-false} == true ]]; then
+    echo 'The release icon requires Xcode 26 or later.' >&2
+    exit 1
+fi
 plutil -lint "$bundle/Contents/Info.plist"
 binaries=()
 for architecture in "${architectures[@]}"; do
