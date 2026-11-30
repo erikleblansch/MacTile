@@ -39,7 +39,7 @@ final class WindowManager: NSObject {
     private var originals: [CGWindowID: Original] = [:]
     private var floating: [CGWindowID: AccessibleWindow] = [:]
     private var blockedFrames: [CGWindowID: CGRect] = [:]
-    private var lastAppPID: pid_t?
+    private var lastApp: NSRunningApplication?
     private var mouseWasDown = false
     private var settleUntil = Date.distantPast
     private var timer: Timer?
@@ -49,7 +49,8 @@ final class WindowManager: NSObject {
                                                          name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
-        timer = Timer.scheduledTimer(timeInterval: 0.25, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
+        timer = Timer.scheduledTimer(timeInterval: 0.10, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
+        timer?.tolerance = 0.01
         tick()
     }
 
@@ -61,8 +62,16 @@ final class WindowManager: NSObject {
         stopManaging()
     }
 
+    var focusedApplication: NSRunningApplication? {
+        if let front = NSWorkspace.shared.frontmostApplication, front.activationPolicy == .regular,
+           front.processIdentifier != ProcessInfo.processInfo.processIdentifier { lastApp = front }
+        guard let lastApp, !lastApp.isTerminated else { return nil }
+        return lastApp
+    }
+
     var focusedWindow: AccessibleWindow? {
-        guard AXIsProcessTrusted(), let lastAppPID, let focused = AccessibilityWindows.focusedWindow(pid: lastAppPID) else { return nil }
+        guard AXIsProcessTrusted(), let pid = focusedApplication?.processIdentifier,
+              let focused = AccessibilityWindows.focusedWindow(pid: pid) else { return nil }
         return previous.values.first { CFEqual($0.element, focused) }
     }
 
@@ -103,8 +112,7 @@ final class WindowManager: NSObject {
     }
 
     @objc private func tick() {
-        if let front = NSWorkspace.shared.frontmostApplication, front.activationPolicy == .regular,
-           front.processIdentifier != ProcessInfo.processInfo.processIdentifier { lastAppPID = front.processIdentifier }
+        _ = focusedApplication
         guard timer != nil, enabled, AXIsProcessTrusted(), Date() >= settleUntil else { return }
         if CGEventSource.buttonState(.combinedSessionState, button: .left) {
             mouseWasDown = true

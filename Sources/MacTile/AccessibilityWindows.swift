@@ -62,6 +62,10 @@ struct AccessibleWindow {
 
 @MainActor
 enum AccessibilityWindows {
+    private static let windowAttributes = [
+        kAXPositionAttribute, kAXSizeAttribute, kAXSubroleAttribute, kAXMinimizedAttribute, "AXFullScreen"
+    ]
+
     private struct VisibleWindow {
         let id: CGWindowID
         let pid: pid_t
@@ -92,10 +96,12 @@ enum AccessibilityWindows {
             AXUIElementSetMessagingTimeout(application, 0.10)
             guard let windows = read(kAXWindowsAttribute, from: application) as? [AXUIElement] else { continue }
             for window in windows {
-                guard let frame = frame(of: window), visible.contains(where: { $0.frame.isNear(frame, tolerance: 4) }),
-                      read(kAXSubroleAttribute, from: window) as? String == kAXStandardWindowSubrole,
-                      read(kAXMinimizedAttribute, from: window) as? Bool != true,
-                      read("AXFullScreen", from: window) as? Bool != true else { continue }
+                var values: CFArray?
+                guard AXUIElementCopyMultipleAttributeValues(window, windowAttributes as CFArray, [], &values) == .success,
+                      let attributes = values as? [CFTypeRef], attributes.count == windowAttributes.count,
+                      attributes[2] as? String == kAXStandardWindowSubrole,
+                      attributes[3] as? Bool != true, attributes[4] as? Bool != true,
+                      let frame = frame(position: attributes[0], size: attributes[1]) else { continue }
                 let existing = visible.firstIndex {
                     guard $0.frame.isNear(frame, tolerance: 4), let old = previous[$0.id] else { return false }
                     return CFEqual(old.element, window)
@@ -120,9 +126,37 @@ enum AccessibilityWindows {
         return (value as! AXUIElement)
     }
 
+    static func openNewWindow(in application: NSRunningApplication) -> Bool {
+        guard !application.isTerminated else { return false }
+        let app = AXUIElementCreateApplication(application.processIdentifier)
+        AXUIElementSetMessagingTimeout(app, 0.10)
+        guard let bar = read(kAXMenuBarAttribute, from: app), CFGetTypeID(bar) == AXUIElementGetTypeID(),
+              let headings = children(of: bar as! AXUIElement) else { return false }
+        for heading in headings {
+            for menu in children(of: heading) ?? [] {
+                for item in children(of: menu) ?? [] {
+                    guard let key = read(kAXMenuItemCmdCharAttribute, from: item) as? String, key.lowercased() == "n",
+                          read(kAXMenuItemCmdModifiersAttribute, from: item) as? Int == 0,
+                          read(kAXEnabledAttribute, from: item) as? Bool == true else { continue }
+                    return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
+                }
+            }
+        }
+        return false
+    }
+
+    private static func children(of element: AXUIElement) -> [AXUIElement]? {
+        read(kAXChildrenAttribute, from: element) as? [AXUIElement]
+    }
+
     nonisolated static func frame(of element: AXUIElement) -> CGRect? {
-        guard let position = read(kAXPositionAttribute, from: element), CFGetTypeID(position) == AXValueGetTypeID(),
-              let size = read(kAXSizeAttribute, from: element), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+        guard let position = read(kAXPositionAttribute, from: element),
+              let size = read(kAXSizeAttribute, from: element) else { return nil }
+        return frame(position: position, size: size)
+    }
+
+    nonisolated private static func frame(position: CFTypeRef, size: CFTypeRef) -> CGRect? {
+        guard CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
         var point = CGPoint.zero
         var dimensions = CGSize.zero
         guard AXValueGetValue(position as! AXValue, .cgPoint, &point),
