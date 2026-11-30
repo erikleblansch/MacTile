@@ -15,7 +15,7 @@ final class WindowManager: NSObject {
     var gap: CGFloat = 8 {
         didSet {
             guard oldValue != gap else { return }
-            blockedFrames.removeAll()
+            blockedWindows.removeAll()
             mouseWasDown = false
         }
     }
@@ -34,15 +34,21 @@ final class WindowManager: NSObject {
     }
 
     private var layouts: [CGDirectDisplayID: Layout] = [:]
-    private var savedLayouts: [CGDirectDisplayID: [Layout]] = [:]
+    private var savedLayouts: [CGDirectDisplayID: SpaceLayouts] = [:]
+    private var layoutMembers: [CGDirectDisplayID: Set<CGWindowID>] = [:]
     private var previous: [CGWindowID: AccessibleWindow] = [:]
     private var originals: [CGWindowID: Original] = [:]
     private var floating: [CGWindowID: AccessibleWindow] = [:]
-    private var blockedFrames: [CGWindowID: CGRect] = [:]
+    private var blockedWindows: Set<CGWindowID> = []
+    private var minimumSizes: [CGWindowID: CGSize] = [:]
     private var lastApp: NSRunningApplication?
     private var mouseWasDown = false
-    private var settleUntil = Date.distantPast
+    private var settleUntil: TimeInterval = 0
+    private var pendingDeparture: (ids: Set<CGWindowID>, since: TimeInterval)?
     private var timer: Timer?
+    private var scanScheduled = false
+    private var nextObserverRefresh: TimeInterval = 0
+    private lazy var windowNotifications = WindowNotifications { [weak self] in self?.scheduleScan() }
 
     func start() {
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(spaceChanged),
@@ -57,6 +63,7 @@ final class WindowManager: NSObject {
     func stop() {
         timer?.invalidate()
         timer = nil
+        windowNotifications.stop()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         NotificationCenter.default.removeObserver(self)
         stopManaging()
@@ -82,43 +89,70 @@ final class WindowManager: NSObject {
             floating[window.id] = window
             restoreWindow(window)
         }
-        blockedFrames.removeValue(forKey: window.id)
+        blockedWindows.remove(window.id)
         tick()
     }
 
     func reflow() {
         layouts.removeAll()
         savedLayouts.removeAll()
-        blockedFrames.removeAll()
+        layoutMembers.removeAll()
+            blockedWindows.removeAll()
         tick()
     }
 
     @objc private func spaceChanged() {
-        for (display, layout) in layouts where !layout.ids.isEmpty {
-            var saved = savedLayouts[display, default: []]
-            let ids = Set(layout.ids)
-            saved.removeAll { !$0.ids.allSatisfy { !ids.contains($0) } }
-            saved.append(layout)
-            savedLayouts[display] = Array(saved.suffix(12))
-        }
         layouts.removeAll()
-        blockedFrames.removeAll()
-        settleUntil = Date().addingTimeInterval(0.6)
+        layoutMembers.removeAll()
+        suspendDuringTransition()
     }
 
     @objc private func screensChanged() {
-        settleUntil = Date().addingTimeInterval(0.6)
-        reflow()
+        suspendDuringTransition()
+    }
+
+    private func suspendDuringTransition() {
+        settleUntil = ProcessInfo.processInfo.systemUptime + 0.6
+        pendingDeparture = nil
+        mouseWasDown = false
+        blockedWindows.removeAll()
+    }
+
+    private func scheduleScan() {
+        guard enabled, !scanScheduled else { return }
+        scanScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.scanScheduled = false
+            let before = Set(self.previous.keys)
+            self.tick()
+            if Set(self.previous.keys) == before {
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(16)) { [weak self] in
+                    self?.tick()
+                }
+            }
+        }
     }
 
     @objc private func tick() {
         _ = focusedApplication
-        guard timer != nil, enabled, AXIsProcessTrusted(), Date() >= settleUntil else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard timer != nil, enabled, AXIsProcessTrusted(), now >= settleUntil else { return }
+        if now >= nextObserverRefresh {
+            nextObserverRefresh = now + 2
+            windowNotifications.update(apps: NSWorkspace.shared.runningApplications)
+        }
         if CGEventSource.buttonState(.combinedSessionState, button: .left) {
             mouseWasDown = true
             return
         }
         guard let windows = AccessibilityWindows.visible(previous: previous), let primary = NSScreen.screens.first else { return }
+        let ids = Set(windows.map(\.id))
+        if !layouts.isEmpty, !Set(previous.keys).isSubset(of: ids) {
+            if pendingDeparture?.ids != ids { pendingDeparture = (ids, now) }
+            guard let pendingDeparture, now - pendingDeparture.since >= 0.25 else { return }
+        }
+        pendingDeparture = nil
         let didDrag = mouseWasDown
         mouseWasDown = false
         let displays = NSScreen.screens.compactMap { screen -> Display? in
@@ -131,7 +165,8 @@ final class WindowManager: NSObject {
         let livePIDs = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
         originals = originals.filter { isLive($0.value.window, pids: livePIDs) }
         floating = floating.filter { isLive($0.value, pids: livePIDs) }
-        blockedFrames = blockedFrames.filter { previous[$0.key] != nil }
+        blockedWindows.formIntersection(ids)
+        minimumSizes = minimumSizes.filter { ids.contains($0.key) }
         var groups: [CGDirectDisplayID: [AccessibleWindow]] = [:]
         for window in windows {
             let best = displays.max { coverage(window.frame, in: $0.bounds) < coverage(window.frame, in: $1.bounds) }
@@ -148,9 +183,15 @@ final class WindowManager: NSObject {
         let area = Layout.inset(display.visible, gap: gap)
         let candidates = windows.filter { floating[$0.id] == nil }
         let ids = Set(candidates.map(\.id))
-        var layout = layouts[display.id] ?? takeSavedLayout(display.id, matching: ids) ?? Layout()
+        var layout = layouts[display.id] ?? savedLayouts[display.id]?.bestMatch(ids) ?? Layout()
+        if layoutMembers[display.id] != ids {
+            blockedWindows.subtract(ids)
+            if let exact = savedLayouts[display.id]?.exact(ids) { layout = exact }
+            layoutMembers[display.id] = ids
+        }
         for id in layout.ids where !ids.contains(id) { layout.remove(id) }
         if !layout.canFit(in: area, gap: gap) { layout = Layout() }
+        let existingIDs = Set(layout.ids)
         let planned = layout.frames(in: area, gap: gap)
         for window in candidates {
             if let old = planned[window.id] {
@@ -171,47 +212,76 @@ final class WindowManager: NSObject {
                         _ = layout.resize(window.id, to: resized, in: area, gap: gap)
                     }
                 }
-            } else if blockedFrames[window.id] == nil {
-                _ = layout.insert(window.id, in: area, gap: gap, direction: direction)
+            } else if !blockedWindows.contains(window.id) {
+                if !layout.insert(window.id, in: area, gap: gap, direction: direction,
+                                  minimumSize: minimumSize(for: window.id)),
+                   let packed = packedLayout(layout.ids + [window.id], in: area) {
+                    layout = packed
+                }
             }
         }
 
         var observed = Dictionary(uniqueKeysWithValues: candidates.map { ($0.id, $0.frame) })
-        for _ in candidates {
+        let placementOrder = candidates.filter { !existingIDs.contains($0.id) } +
+            candidates.filter { existingIDs.contains($0.id) }
+        for _ in 0..<(candidates.count * 3) {
             let frames = layout.frames(in: area, gap: gap)
             var failed = false
-            for window in candidates {
+            for window in placementOrder {
                 guard let frame = frames[window.id] else { continue }
                 let snapshot = originals[window.id]
                 let current = observed[window.id]
                 if let snapshot, let current, snapshot.target == frame, snapshot.lastPlaced.isNear(current) { continue }
                 let original = snapshot?.window ?? window
-                if let placed = window.place(in: frame, from: current, fittingTile: true) {
+                var constraint: CGSize?
+                if let placed = window.place(in: frame, from: current, fittingTile: true,
+                                             constrainedTo: { constraint = $0 }) {
                     observed[window.id] = placed
                     originals[window.id] = Original(window: original, target: frame, lastPlaced: placed)
                 } else {
-                    _ = window.place(in: original.frame)
-                    originals.removeValue(forKey: window.id)
-                    blockedFrames[window.id] = frame
-                    layout.remove(window.id)
+                    observed[window.id] = AccessibilityWindows.frame(of: window.element)
+                    if let constraint {
+                        let old = minimumSize(for: window.id)
+                        let minimum = CGSize(width: max(old.width, constraint.width), height: max(old.height, constraint.height))
+                        if minimum != old {
+                            minimumSizes[window.id] = minimum
+                            layout.setMinimumSize(minimum, for: window.id)
+                            if layout.canFit(in: area, gap: gap) {
+                                failed = true
+                                break
+                            }
+                            if let packed = packedLayout(layout.ids, in: area) {
+                                layout = packed
+                                failed = true
+                                break
+                            }
+                        }
+                    }
+                    let rejected = placementOrder.last {
+                        !existingIDs.contains($0.id) && frames[$0.id] != nil
+                    } ?? window
+                    let rejectedOriginal = originals.removeValue(forKey: rejected.id)?.window ?? rejected
+                    observed[rejected.id] = rejected.place(in: rejectedOriginal.frame)
+                    blockedWindows.insert(rejected.id)
+                    layout.remove(rejected.id)
                     failed = true
+                    break
                 }
             }
             if !failed { break }
         }
         layouts[display.id] = layout.ids.isEmpty ? nil : layout
+        savedLayouts[display.id, default: SpaceLayouts()].remember(layout, members: ids)
     }
 
-    private func takeSavedLayout(_ display: CGDirectDisplayID, matching ids: Set<CGWindowID>) -> Layout? {
-        guard var saved = savedLayouts[display],
-              let index = saved.indices.reversed().max(by: { overlap(saved[$0], ids) < overlap(saved[$1], ids) }),
-              overlap(saved[index], ids) > 0 else { return nil }
-        let layout = saved.remove(at: index)
-        savedLayouts[display] = saved
-        return layout
+    private func minimumSize(for id: CGWindowID) -> CGSize {
+        minimumSizes[id] ?? CGSize(width: 120, height: 80)
     }
 
-    private func overlap(_ layout: Layout, _ ids: Set<CGWindowID>) -> Int { ids.intersection(layout.ids).count }
+    private func packedLayout(_ ids: [CGWindowID], in area: CGRect) -> Layout? {
+        guard direction == .automatic else { return nil }
+        return Layout.packing(ids, minimumSizes: minimumSizes, in: area, gap: gap)
+    }
 
     private func isLive(_ window: AccessibleWindow, pids: Set<pid_t>) -> Bool {
         if let current = previous[window.id] { return CFEqual(current.element, window.element) }
@@ -233,8 +303,11 @@ final class WindowManager: NSObject {
         originals.removeAll()
         layouts.removeAll()
         savedLayouts.removeAll()
+        layoutMembers.removeAll()
         previous.removeAll()
-        blockedFrames.removeAll()
+        blockedWindows.removeAll()
+        minimumSizes.removeAll()
+        pendingDeparture = nil
         mouseWasDown = false
     }
 

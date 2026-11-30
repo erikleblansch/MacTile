@@ -7,15 +7,17 @@ struct AccessibleWindow {
     let element: AXUIElement
     let frame: CGRect
 
-    func place(in target: CGRect, from observed: CGRect? = nil, fittingTile: Bool = false) -> CGRect? {
+    func place(in target: CGRect, from observed: CGRect? = nil, fittingTile: Bool = false,
+               constrainedTo: (CGSize) -> Void = { _ in }) -> CGRect? {
         guard let current = observed ?? AccessibilityWindows.frame(of: element) else { return nil }
         return Self.place(in: target, from: current, fittingTile: fittingTile,
                           readFrame: { AccessibilityWindows.frame(of: element) },
-                          setPosition: setPosition, setSize: setSize)
+                          setPosition: setPosition, setSize: setSize, constrainedTo: constrainedTo)
     }
 
     static func place(in target: CGRect, from current: CGRect, fittingTile: Bool, readFrame: () -> CGRect?,
-                      setPosition: (CGPoint) -> Void, setSize: (CGSize) -> Void) -> CGRect? {
+                      setPosition: (CGPoint) -> Void, setSize: (CGSize) -> Void,
+                      constrainedTo: (CGSize) -> Void = { _ in }) -> CGRect? {
         if current.isNear(target) { return current }
 
         func frame(at origin: CGPoint) -> CGRect? {
@@ -25,14 +27,24 @@ struct AccessibleWindow {
             return readFrame()
         }
 
+        let resize = !current.size.isNear(target.size)
+        let shrinks = target.width <= current.width && target.height <= current.height
+        if resize && shrinks { setSize(target.size) }
         if !current.origin.isNear(target.origin) { setPosition(target.origin) }
-        if !current.size.isNear(target.size) { setSize(target.size) }
+        if resize && !shrinks { setSize(target.size) }
         guard var placed = frame(at: target.origin) else { return nil }
         if placed.isNear(target) { return placed }
 
         let snapTolerance: CGFloat = 24
-        guard fittingTile, placed.origin.isNear(target.origin),
-              placed.size.isNear(target.size, tolerance: snapTolerance) else { return nil }
+        guard fittingTile else { return nil }
+        guard placed.size.isNear(target.size, tolerance: snapTolerance) else {
+            if resize && (placed.width > target.width + snapTolerance || placed.height > target.height + snapTolerance) {
+                constrainedTo(CGSize(width: placed.width > target.width + snapTolerance ? placed.width : 0,
+                                     height: placed.height > target.height + snapTolerance ? placed.height : 0))
+            }
+            return nil
+        }
+        guard placed.origin.isNear(target.origin) else { return nil }
         if placed.width > target.width || placed.height > target.height {
             let smaller = CGSize(width: placed.width > target.width ? target.width - snapTolerance / 2 : target.width,
                                  height: placed.height > target.height ? target.height - snapTolerance / 2 : target.height)
