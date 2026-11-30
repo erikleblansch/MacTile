@@ -57,7 +57,7 @@ On macOS with Xcode and Swift 5.10 or later. Run the desktop smoke test in a tes
 ```sh
 swift test
 bash scripts/package.sh --universal
-bash scripts/smoke-app.sh dist/MacTile-0.1.6-universal.zip dist/desktop-evidence
+bash scripts/smoke-app.sh dist/MacTile-0.1.7-universal.zip dist/desktop-evidence
 ```
 
 For a manual desktop check, launch the packaged app and grant Accessibility. Open two resizable windows, then check splitting, edge resizing, title-bar drag, minimizing and restoring. Toggle tiling off in the status menu and verify the original frame is restored. Run this with windows on each display and after switching Spaces. Check that the float menu item is marked only for the floating window. On macOS 27 with input monitoring enabled, open an additional Safari, Finder or Terminal window from Spotlight and check that it tiles. The hosted workflow tests layout geometry and packaged startup. Desktop automation depends on permissions available in the runner session.
