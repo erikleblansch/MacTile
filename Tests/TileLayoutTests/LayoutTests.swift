@@ -98,6 +98,36 @@ final class LayoutTests: XCTestCase {
         ])
     }
 
+    func testSixWideWindowsCanBePackedWhenEvenBisectingProducesUndersizedTiles() throws {
+        let display = CGRect(x: 4, y: 37, width: 1462, height: 837)
+        let windowIDs = Array(TileID(1)...6)
+        let minimum = CGSize(width: 420, height: 240)
+        let sizes = Dictionary(uniqueKeysWithValues: windowIDs.map { ($0, minimum) })
+        var oldLayout = Layout()
+        for id in windowIDs {
+            XCTAssertTrue(oldLayout.insert(id, in: display, gap: 4, direction: .automatic))
+        }
+        XCTAssertTrue(oldLayout.frames(in: display, gap: 4).values.contains {
+            $0.width < minimum.width || $0.height < minimum.height
+        })
+
+        let packed = try XCTUnwrap(Layout.packing(windowIDs, minimumSizes: sizes, in: display, gap: 4))
+        let frames = packed.frames(in: display, gap: 4)
+        XCTAssertEqual(Set(frames.keys), Set(windowIDs))
+        for (id, frame) in frames {
+            XCTAssertTrue(display.contains(frame))
+            XCTAssertGreaterThanOrEqual(frame.width, minimum.width)
+            XCTAssertGreaterThanOrEqual(frame.height, minimum.height)
+            XCTAssertTrue(frames.allSatisfy { $0.key == id || !$0.value.intersects(frame) })
+        }
+    }
+
+    func testPackingRejectsWindowsThatCannotFitTogether() {
+        let display = CGRect(x: 0, y: 0, width: 990, height: 700)
+        let minimum = CGSize(width: 500, height: 360)
+        XCTAssertNil(Layout.packing([1, 2], minimumSizes: [1: minimum, 2: minimum], in: display, gap: 8))
+    }
+
     private func pair() -> Layout {
         var layout = Layout()
         XCTAssertTrue(layout.insert(1, in: area, gap: 8, direction: .automatic))

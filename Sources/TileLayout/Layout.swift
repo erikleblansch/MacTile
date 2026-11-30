@@ -32,19 +32,19 @@ private enum Axis: CaseIterable {
 }
 
 private indirect enum Node {
-    case tile(TileID)
+    case tile(TileID, CGSize)
     case split(Axis, CGFloat, Node, Node)
 
     var ids: [TileID] {
         switch self {
-        case let .tile(id): [id]
+        case let .tile(id, _): [id]
         case let .split(_, _, first, second): first.ids + second.ids
         }
     }
 
     func minimum(gap: CGFloat) -> CGSize {
         switch self {
-        case .tile: return CGSize(width: 120, height: 80)
+        case let .tile(_, size): return size
         case let .split(axis, _, first, second):
             let a = first.minimum(gap: gap)
             let b = second.minimum(gap: gap)
@@ -69,7 +69,7 @@ private indirect enum Node {
 
     func frames(in area: CGRect, gap: CGFloat) -> [TileID: CGRect] {
         switch self {
-        case let .tile(id): return [id: area]
+        case let .tile(id, _): return [id: area]
         case let .split(axis, ratio, first, second):
             let (a, b) = divide(area, axis: axis, ratio: ratio, gap: gap, first: first, second: second)
             return first.frames(in: a, gap: gap).merging(second.frames(in: b, gap: gap)) { old, _ in old }
@@ -78,7 +78,7 @@ private indirect enum Node {
 
     func replacing(_ id: TileID, with replacement: Node) -> Node {
         switch self {
-        case let .tile(key): return id == key ? replacement : self
+        case let .tile(key, _): return id == key ? replacement : self
         case let .split(axis, ratio, first, second):
             return .split(axis, ratio, first.replacing(id, with: replacement), second.replacing(id, with: replacement))
         }
@@ -86,7 +86,7 @@ private indirect enum Node {
 
     func removing(_ id: TileID) -> Node? {
         switch self {
-        case let .tile(key): return id == key ? nil : self
+        case let .tile(key, _): return id == key ? nil : self
         case let .split(axis, ratio, first, second):
             let a = first.removing(id)
             let b = second.removing(id)
@@ -114,6 +114,13 @@ private indirect enum Node {
         guard lower <= upper else { return nil }
         let length = min(upper, max(lower, (axis.length(a.size) + change.delta).rounded()))
         return .split(axis, length / available, first, second)
+    }
+
+    func tile(_ id: TileID) -> Node? {
+        switch self {
+        case let .tile(key, _): return id == key ? self : nil
+        case let .split(_, _, first, second): return first.tile(id) ?? second.tile(id)
+        }
     }
 }
 
@@ -146,23 +153,25 @@ public struct Layout {
         return fits(root, in: area, gap: gap)
     }
 
-    public mutating func insert(_ id: TileID, in area: CGRect, gap: CGFloat, direction: SplitDirection) -> Bool {
+    public mutating func insert(_ id: TileID, in area: CGRect, gap: CGFloat, direction: SplitDirection,
+                                minimumSize: CGSize = CGSize(width: 120, height: 80)) -> Bool {
+        let tile = Node.tile(id, minimumSize)
         guard let root else {
-            guard area.width >= 120, area.height >= 80 else { return false }
-            self.root = .tile(id)
+            guard fits(tile, in: area, gap: gap) else { return false }
+            self.root = tile
             return true
         }
         guard !ids.contains(id) else { return false }
         let tiles = frames(in: area, gap: gap)
         let sorted = ids.sorted { weight(tiles[$0]) > weight(tiles[$1]) }
         for target in sorted {
-            guard let frame = tiles[target] else { continue }
+            guard let frame = tiles[target], let targetTile = root.tile(target) else { continue }
             let preferred = direction.axis(in: frame)
             let axes = direction == .automatic
                 ? [preferred, preferred == .horizontal ? .vertical : .horizontal]
                 : [preferred]
             for axis in axes {
-                let replacement = Node.split(axis, 0.5, .tile(target), .tile(id))
+                let replacement = Node.split(axis, 0.5, targetTile, tile)
                 let candidate = root.replacing(target, with: replacement)
                 guard fits(candidate, in: area, gap: gap) else { continue }
                 self.root = candidate
@@ -172,16 +181,55 @@ public struct Layout {
         return false
     }
 
+    public mutating func setMinimumSize(_ size: CGSize, for id: TileID) {
+        root = root?.replacing(id, with: .tile(id, size))
+    }
+
+    public static func packing(_ ids: [TileID], minimumSizes: [TileID: CGSize],
+                               in area: CGRect, gap: CGFloat) -> Layout? {
+        guard !ids.isEmpty else { return nil }
+        let tiles = ids.map { Node.tile($0, minimumSizes[$0] ?? CGSize(width: 120, height: 80)) }
+        var best: (layout: Layout, smallestTile: CGFloat)?
+        for axis in Axis.allCases {
+            let cross: Axis = axis == .horizontal ? .vertical : .horizontal
+            for count in 1...tiles.count {
+                var groups: [Node] = []
+                var start = 0
+                for index in 0..<count {
+                    let size = tiles.count / count + (index < tiles.count % count ? 1 : 0)
+                    groups.append(join(tiles[start..<(start + size)], along: cross))
+                    start += size
+                }
+                var candidate = Layout()
+                candidate.root = join(groups[...], along: axis)
+                guard candidate.canFit(in: area, gap: gap),
+                      let smallest = candidate.frames(in: area, gap: gap).values.map({ $0.width * $0.height }).min()
+                else { continue }
+                if smallest > (best?.smallestTile ?? 0) { best = (candidate, smallest) }
+            }
+        }
+        return best?.layout
+    }
+
+    private static func join(_ nodes: ArraySlice<Node>, along axis: Axis) -> Node {
+        guard nodes.count > 1 else { return nodes[nodes.startIndex] }
+        let count = nodes.count / 2
+        let middle = nodes.index(nodes.startIndex, offsetBy: count)
+        return .split(axis, CGFloat(count) / CGFloat(nodes.count),
+                      join(nodes[..<middle], along: axis), join(nodes[middle...], along: axis))
+    }
+
     public mutating func remove(_ id: TileID) { root = root?.removing(id) }
 
     public mutating func move(_ id: TileID, near point: CGPoint, in area: CGRect, gap: CGFloat) -> Bool {
         let sourceFrames = frames(in: area, gap: gap)
         guard let root, sourceFrames[id] != nil,
               let target = ids.first(where: { $0 != id && sourceFrames[$0]?.contains(point) == true }),
-              let frame = sourceFrames[target], let reduced = root.removing(id) else { return false }
+              let frame = sourceFrames[target], let sourceTile = root.tile(id), let targetTile = root.tile(target),
+              let reduced = root.removing(id) else { return false }
         let axis = SplitDirection.automatic.axis(in: frame)
         let before = axis.length(frame.size) / 2 > (axis == .horizontal ? point.x - frame.minX : point.y - frame.minY)
-        let replacement = Node.split(axis, 0.5, .tile(before ? id : target), .tile(before ? target : id))
+        let replacement = Node.split(axis, 0.5, before ? sourceTile : targetTile, before ? targetTile : sourceTile)
         let candidate = reduced.replacing(target, with: replacement)
         guard fits(candidate, in: area, gap: gap) else { return false }
         self.root = candidate
