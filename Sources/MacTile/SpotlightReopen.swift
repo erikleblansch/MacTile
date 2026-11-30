@@ -4,6 +4,11 @@ import ApplicationServices
 
 @MainActor
 final class SpotlightReopen {
+    private enum AppResult {
+        case search
+        case grid
+    }
+
     private struct Reopen {
         let application: NSRunningApplication
         let windows: [AXUIElement]
@@ -44,20 +49,25 @@ final class SpotlightReopen {
     }
 
     private func observe(_ type: CGEventType, event: CGEvent) {
-        if type == .tapDisabledByTimeout {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return
         }
         let modifiers: CGEventFlags = [.maskCommand, .maskControl, .maskShift, .maskAlternate]
         guard event.flags.intersection(modifiers).isEmpty else { return }
         let key = event.getIntegerValueField(.keyboardEventKeycode)
+        if type == .keyDown && key == 53 {
+            generation += 1
+            return
+        }
         let enter = type == .keyDown && (key == 36 || key == 76)
             && event.getIntegerValueField(.keyboardEventAutorepeat) == 0
-        let doubleClick = type == .leftMouseDown && event.getIntegerValueField(.mouseEventClickState) == 2
-        guard enter || doubleClick, let panel = spotlightPanel() else { return }
+        let click = type == .leftMouseDown
+        guard enter || click, let panel = spotlightPanel() else { return }
         generation += 1
-        guard let cell = selectedCell(in: panel),
-              enter || contains(event.location, in: cell),
+        let cell = enter ? selectedCell(in: panel) : clickedCell(at: event.location, in: panel)
+        guard let cell, let kind = appResult(for: cell),
+              enter || kind == .grid || event.getIntegerValueField(.mouseEventClickState) == 2,
               let application = runningApplication(for: cell),
               let windows = standardWindows(in: application), !windows.isEmpty else { return }
         continueReopen(Reopen(application: application, windows: windows), generation: generation,
@@ -88,7 +98,9 @@ final class SpotlightReopen {
               NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.campo" else { return nil }
         let host = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(host, 0.06)
-        return element(read(kAXFocusedWindowAttribute, from: host))
+        guard let panel = element(read(kAXFocusedWindowAttribute, from: host)),
+              read(kAXSubroleAttribute, from: panel) as? String == kAXSystemDialogSubrole else { return nil }
+        return panel
     }
 
     private func selectedCell(in panel: AXUIElement) -> AXUIElement? {
@@ -114,11 +126,38 @@ final class SpotlightReopen {
         return CGRect(origin: origin, size: dimensions).contains(point)
     }
 
+    private func clickedCell(at point: CGPoint, in panel: AXUIElement) -> AXUIElement? {
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(panel, &pid) == .success else { return nil }
+        let host = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(host, 0.06)
+        var hit: AXUIElement?
+        if AXUIElementCopyElementAtPosition(host, Float(point.x), Float(point.y), &hit) == .success {
+            for _ in 0..<6 {
+                guard let node = hit, !CFEqual(node, panel) else { break }
+                if appResult(for: node) != nil { return node }
+                hit = element(read(kAXParentAttribute, from: node))
+            }
+        }
+        guard let selected = selectedCell(in: panel), contains(point, in: selected) else { return nil }
+        return selected
+    }
+
+    private func appResult(for cell: AXUIElement) -> AppResult? {
+        guard let identifier = read(kAXIdentifierAttribute, from: cell) as? String else { return nil }
+        if identifier.hasPrefix("Identifier:ResultCell,"), identifier.hasSuffix(",Bundle:com.apple.applications") {
+            return .search
+        }
+        if identifier.hasPrefix("Identifier:GridCell,"),
+           [",Bundle:com.apple.spotlight.zkw.apps", ",Bundle:com.apple.spotlight.zkw.alphabetic"]
+            .contains(where: identifier.hasSuffix) {
+            return .grid
+        }
+        return nil
+    }
+
     private func runningApplication(for cell: AXUIElement) -> NSRunningApplication? {
-        guard let identifier = read(kAXIdentifierAttribute, from: cell) as? String,
-              identifier.hasPrefix("Identifier:ResultCell,"),
-              identifier.hasSuffix(",Bundle:com.apple.applications"),
-              let title = children(of: cell).first(where: {
+        guard let title = children(of: cell).first(where: {
                   read(kAXRoleAttribute, from: $0) as? String == kAXStaticTextRole
               }), let name = read(kAXValueAttribute, from: title) as? String, !name.isEmpty else { return nil }
         let currentPID = ProcessInfo.processInfo.processIdentifier
