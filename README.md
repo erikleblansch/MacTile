@@ -28,7 +28,9 @@ Launch apps with macOS Spotlight (Command-Space). Searching for an already open 
 
 Drag a tiled window's edge and release to resize the adjoining tile. Drop its title bar over another tile on the same display to split the destination.
 
-Layouts are calculated per display for the currently visible Space. Switch Spaces with the usual macOS shortcuts or Mission Control. MacTile reuses a recent layout when it recognizes its windows after a switch. Small sizing adjustments such as Terminal's character grid are supported. Windows that cannot fit their tile, dialogs, minimized windows and native full-screen windows stay out of tiling. Custom window chrome, Stage Manager and third-party tilers can affect which windows macOS exposes.
+Layouts are calculated per display for the currently visible Space. MacTile restores an arrangement when the same set of windows returns from another Space or Mission Control. With Automatic split direction, MacTile can rearrange a crowded layout into rows or columns when the current splits cannot fit another window. The number of tiles depends on the display area, gaps and apps' minimum window sizes.
+
+MacTile reacts to window creation and focus notifications from apps that provide them, with periodic discovery as a fallback. macOS apps control their initial window position. MacTile applies the tile as soon as the window is accessible. Small sizing adjustments such as Terminal's character grid are supported. Dialogs, minimized windows, native full-screen windows and windows that cannot fit stay out of tiling. Custom window chrome, Stage Manager and third-party tilers can affect which windows macOS exposes.
 
 MacTile leaves the system menu bar, clock and Mission Control controls intact. It does not need an account or a network connection.
 
@@ -39,7 +41,7 @@ On macOS with Xcode and Swift 5.10 or later. Run the desktop smoke test in a tes
 ```sh
 swift test
 bash scripts/package.sh --universal
-bash scripts/smoke-app.sh dist/MacTile-0.1.2-universal.zip dist/desktop-evidence
+bash scripts/smoke-app.sh dist/MacTile-0.1.3-universal.zip dist/desktop-evidence
 ```
 
 For a manual desktop check, launch the packaged app and grant Accessibility. Open two resizable windows, then check splitting, edge resizing, title-bar drag, minimizing and restoring. Toggle tiling off in the status menu and verify the original frame is restored. Run this with windows on each display and after switching Spaces. Check that the float menu item is marked only for the floating window and that opening a second Safari window tiles both. The hosted workflow tests layout geometry and packaged startup. Desktop automation depends on permissions available in the runner session.
