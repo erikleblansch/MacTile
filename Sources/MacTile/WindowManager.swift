@@ -239,7 +239,10 @@ final class WindowManager: NSObject {
         var layout = layouts[display.id] ?? savedLayouts[display.id]?.bestMatch(ids) ?? Layout()
         if layoutMembers[display.id] != ids {
             blockedWindows.subtract(ids)
-            if let exact = savedLayouts[display.id]?.exact(ids) { layout = exact }
+            if let saved = savedLayouts[display.id], let exact = saved.exact(ids) {
+                layout = exact
+                blockedWindows.formUnion(saved.untiledMembers(ids, in: area, gap: gap))
+            }
             layoutMembers[display.id] = ids
         }
         for id in layout.ids where !ids.contains(id) { layout.remove(id) }
@@ -331,7 +334,7 @@ final class WindowManager: NSObject {
             if !failed { break }
         }
         layouts[display.id] = layout.ids.isEmpty ? nil : layout
-        savedLayouts[display.id, default: SpaceLayouts()].remember(layout, members: ids)
+        savedLayouts[display.id, default: SpaceLayouts()].remember(layout, members: ids, in: area, gap: gap)
     }
 
     private func minimumSize(for id: CGWindowID) -> CGSize {
