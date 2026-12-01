@@ -68,11 +68,19 @@ private indirect enum Node {
     }
 
     func frames(in area: CGRect, gap: CGFloat) -> [TileID: CGRect] {
+        var frames: [TileID: CGRect] = [:]
+        collectFrames(in: area, gap: gap, into: &frames)
+        return frames
+    }
+
+    private func collectFrames(in area: CGRect, gap: CGFloat, into frames: inout [TileID: CGRect]) {
         switch self {
-        case let .tile(id, _): return [id: area]
+        case let .tile(id, _):
+            if frames[id] == nil { frames[id] = area }
         case let .split(axis, ratio, first, second):
             let (a, b) = divide(area, axis: axis, ratio: ratio, gap: gap, first: first, second: second)
-            return first.frames(in: a, gap: gap).merging(second.frames(in: b, gap: gap)) { old, _ in old }
+            first.collectFrames(in: a, gap: gap, into: &frames)
+            second.collectFrames(in: b, gap: gap, into: &frames)
         }
     }
 
