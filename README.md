@@ -33,8 +33,8 @@ The [release page](https://github.com/erikleblansch/MacTile/releases/latest) inc
 | Control | Action |
 | --- | --- |
 | Automatic Tiling | Enable or pause tiling |
-| Window Gaps | Choose 0, 4, 8, 12, 16, 24 or 32 points |
-| Split Direction | Split along the longest side, side by side or top to bottom |
+| Window Gaps | See the current gap and choose 0, 4, 8, 12, 16, 24 or 32 points |
+| Split Direction | See the current direction and choose automatic, side by side or stacked |
 | Float Focused Window | Toggle floating for the focused window. A checkmark indicates that this window is floating |
 | Reflow Windows | Rebuild the layouts from currently visible windows |
 | Restore Windows When Tiling Stops | Restore windows that are still in their managed positions when you pause or quit |
@@ -57,7 +57,7 @@ On macOS with Xcode and Swift 5.10 or later. Run the desktop smoke test in a tes
 ```sh
 swift test
 bash scripts/package.sh --universal
-bash scripts/smoke-app.sh dist/MacTile-0.1.7-universal.zip dist/desktop-evidence
+bash scripts/smoke-app.sh dist/MacTile-0.1.8-universal.zip dist/desktop-evidence
 ```
 
 For a manual desktop check, launch the packaged app and grant Accessibility. Open two resizable windows, then check splitting, edge resizing, title-bar drag, minimizing and restoring. Toggle tiling off in the status menu and verify the original frame is restored. Run this with windows on each display and after switching Spaces. Check that the float menu item is marked only for the floating window. On macOS 27 with input monitoring enabled, open an additional Safari, Finder or Terminal window from Spotlight and check that it tiles. The hosted workflow tests layout geometry and packaged startup. Desktop automation depends on permissions available in the runner session.

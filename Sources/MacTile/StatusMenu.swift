@@ -91,7 +91,9 @@ final class StatusMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func submenu(_ title: String, choices: [NSMenuItem]) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let selection = choices.first { $0.state == .on }
+        let label = selection.map { "\(title) (\($0.title))" } ?? title
+        let item = NSMenuItem(title: label, action: nil, keyEquivalent: "")
         let menu = NSMenu(title: title)
         menu.autoenablesItems = false
         choices.forEach(menu.addItem)
